@@ -19,12 +19,17 @@
 
 package net.william278.huskhomes.user;
 
+import net.kyori.adventure.key.InvalidKeyException;
+import net.kyori.adventure.key.Key;
+import net.kyori.adventure.sound.Sound;
+import net.kyori.adventure.text.Component;
 import net.william278.huskhomes.BukkitHuskHomes;
 import net.william278.huskhomes.network.PluginMessageBroker;
 import net.william278.huskhomes.position.Location;
 import net.william278.huskhomes.position.Position;
 import net.william278.huskhomes.teleport.TeleportationException;
 import net.william278.huskhomes.util.BukkitPaperCompat;
+import org.bukkit.Bukkit;
 import org.bukkit.NamespacedKey;
 import org.bukkit.entity.Player;
 import org.bukkit.event.player.PlayerTeleportEvent;
@@ -34,6 +39,7 @@ import org.bukkit.persistence.PersistentDataType;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.NotNull;
 
+import java.lang.reflect.Method;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
@@ -45,6 +51,7 @@ import java.util.stream.Collectors;
 public class BukkitUser extends OnlineUser {
 
     private static final String VANISHED_META_KEY = "vanished";
+    private static final Method SEND_RICH_MESSAGE = getSendRichMessageMethod();
     private final NamespacedKey INVULNERABLE_KEY = new NamespacedKey((BukkitHuskHomes) plugin, "invulnerable");
     private final Player bukkitPlayer;
 
@@ -98,6 +105,68 @@ public class BukkitUser extends OnlineUser {
                         PermissionAttachmentInfo::getPermission,
                         PermissionAttachmentInfo::getValue, (a, b) -> b
                 ));
+    }
+
+    @Override
+    public void sendMessage(@NotNull Component component) {
+        runOnPlayerThread(() -> getAudience().sendMessage(component));
+    }
+
+    @Override
+    public void sendTitle(@NotNull Component message, boolean subTitle) {
+        runOnPlayerThread(() -> super.sendTitle(message, subTitle));
+    }
+
+    @Override
+    public void sendActionBar(@NotNull Component message) {
+        runOnPlayerThread(() -> super.sendActionBar(message));
+    }
+
+    @Override
+    public void sendRichMessage(@NotNull String message) {
+        runOnPlayerThread(() -> {
+            if (SEND_RICH_MESSAGE != null) {
+                try {
+                    SEND_RICH_MESSAGE.invoke(bukkitPlayer, message);
+                    return;
+                } catch (ReflectiveOperationException ignored) {
+                }
+            }
+            getAudience().sendMessage(plugin.getLocales().format(message));
+        });
+    }
+
+    @Override
+    public void sendTranslatableMessage(@NotNull String translationKey) {
+        runOnPlayerThread(() -> super.sendTranslatableMessage(translationKey));
+    }
+
+    @Override
+    public void playSound(@NotNull String soundEffect) throws IllegalArgumentException {
+        final Sound sound;
+        try {
+            sound = Sound.sound(Key.key(soundEffect), Sound.Source.PLAYER, 1.0f, 1.0f);
+        } catch (InvalidKeyException e) {
+            throw new IllegalArgumentException("Invalid sound effect name: " + soundEffect);
+        }
+        runOnPlayerThread(() -> getAudience().playSound(sound, Sound.Emitter.self()));
+    }
+
+    private void runOnPlayerThread(@NotNull Runnable runnable) {
+        final BukkitHuskHomes bukkitPlugin = (BukkitHuskHomes) plugin;
+        if (!bukkitPlugin.getScheduler().isUsingFolia() && Bukkit.isPrimaryThread()) {
+            runnable.run();
+            return;
+        }
+        bukkitPlugin.runSync(runnable, this);
+    }
+
+    private static Method getSendRichMessageMethod() {
+        try {
+            return Class.forName("org.bukkit.command.CommandSender").getMethod("sendRichMessage", String.class);
+        } catch (ReflectiveOperationException e) {
+            return null;
+        }
     }
 
     @Override

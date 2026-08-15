@@ -1,12 +1,22 @@
+import org.gradle.jvm.toolchain.JavaLanguageVersion
+
 plugins {
     id 'xyz.jpenilla.run-paper' version '2.3.1'
 }
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(25)
+    }
+}
+
+compileJava.options.release.set(25)
 
 dependencies {
     implementation project(':bukkit')
     compileOnly project(':common')
 
-    compileOnly 'io.papermc.paper:paper-api:1.20.1-R0.1-SNAPSHOT'
+    compileOnly 'io.papermc.paper:paper-api:26.2.build.+'
     compileOnly 'org.bstats:bstats-bukkit:3.2.1'
     compileOnly 'org.jetbrains:annotations:26.1.0'
     compileOnly 'net.william278:desertwell:2.0.8'
@@ -54,6 +64,26 @@ shadowJar {
     relocate 'org.bstats', 'net.william278.huskhomes.libraries.bstats'
     relocate 'space.arim.morepaperlib', 'net.william278.huskhomes.libraries.paperlib'
 
+    // Paper 26.x provides these Adventure packages. Leaving our own copy in the
+    // plugin jar can make native player audiences drop rich chat/actionbar output.
+    exclude 'net/kyori/adventure/audience/**'
+    exclude 'net/kyori/adventure/bossbar/**'
+    exclude 'net/kyori/adventure/builder/**'
+    exclude 'net/kyori/adventure/chat/**'
+    exclude 'net/kyori/adventure/dialog/**'
+    exclude 'net/kyori/adventure/identity/**'
+    exclude 'net/kyori/adventure/internal/**'
+    exclude 'net/kyori/adventure/inventory/**'
+    exclude 'net/kyori/adventure/key/**'
+    exclude 'net/kyori/adventure/nbt/**'
+    exclude 'net/kyori/adventure/permission/**'
+    exclude 'net/kyori/adventure/pointer/**'
+    exclude 'net/kyori/adventure/resource/**'
+    exclude 'net/kyori/adventure/sound/**'
+    exclude 'net/kyori/adventure/text/**'
+    exclude 'net/kyori/adventure/title/**'
+    exclude 'net/kyori/adventure/translation/**'
+    exclude 'net/kyori/adventure/util/**'
     minimize()
 }
 

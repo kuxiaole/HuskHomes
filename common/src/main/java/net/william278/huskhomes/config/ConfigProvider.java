@@ -109,7 +109,18 @@ public interface ConfigProvider {
                             + "renamed to '" + backup.getFileName() + "'. Manually convert any custom messages to "
                             + "MiniMessage before copying them into the newly-generated locale file.");
                 } else {
-                    setLocales(store.load(path));
+                    final Locales locales = store.load(path);
+                    try (InputStream input = getResource(String.format("locales/%s.yml", getSettings().getLanguage()))) {
+                        if (input != null) {
+                            final int added = locales.addMissingLocales(store.read(input));
+                            if (added > 0) {
+                                store.save(locales, path);
+                            }
+                        }
+                    } catch (Throwable e) {
+                        getPlugin().log(Level.WARNING, "Failed to update missing locale entries", e);
+                    }
+                    setLocales(locales);
                     return;
                 }
             } catch (IOException e) {

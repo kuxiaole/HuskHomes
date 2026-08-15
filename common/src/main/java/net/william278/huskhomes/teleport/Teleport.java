@@ -30,9 +30,11 @@ import net.william278.huskhomes.network.Message;
 import net.william278.huskhomes.network.Payload;
 import net.william278.huskhomes.network.PluginMessageBroker;
 import net.william278.huskhomes.position.Position;
+import net.william278.huskhomes.position.World;
 import net.william278.huskhomes.user.OnlineUser;
 import net.william278.huskhomes.util.TransactionResolver;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.Arrays;
 import java.util.List;
@@ -52,18 +54,22 @@ public class Teleport implements Completable {
     protected final Target target;
     protected final Type type;
     protected final List<TransactionResolver.Action> actions;
+    @Nullable
+    protected final World transactionWorld;
     private final boolean async;
     protected final boolean updateLastPosition;
 
     protected Teleport(@NotNull OnlineUser executor, @NotNull Teleportable teleporter, @NotNull Target target,
                        @NotNull Type type, boolean updateLastPosition,
-                       @NotNull List<TransactionResolver.Action> actions, @NotNull HuskHomes plugin) {
+                       @NotNull List<TransactionResolver.Action> actions, @Nullable World transactionWorld,
+                       @NotNull HuskHomes plugin) {
         this.plugin = plugin;
         this.executor = executor;
         this.teleporter = teleporter;
         this.target = target;
         this.type = type;
         this.actions = actions;
+        this.transactionWorld = transactionWorld;
         this.async = plugin.getSettings().getGeneral().isTeleportAsync();
         this.updateLastPosition = updateLastPosition && plugin.getCommand(BackCommand.class)
                 .map(command -> executor.hasPermission(command.getPermission())
@@ -193,7 +199,7 @@ public class Teleport implements Completable {
     // Check economy actions
     protected void validateTransactions() throws TeleportationException {
         if (actions.stream()
-                .map(action -> plugin.validateTransaction(executor, action))
+                .map(action -> plugin.validateTransaction(executor, action, transactionWorld))
                 .anyMatch(result -> !result)) {
             throw new TeleportationException(TeleportationException.Type.TRANSACTION_FAILED, plugin);
         }
@@ -201,7 +207,7 @@ public class Teleport implements Completable {
 
     // Perform economy and cooldown transactions
     private void performTransactions() {
-        actions.forEach(action -> plugin.performTransaction(executor, action));
+        actions.forEach(action -> plugin.performTransaction(executor, action, transactionWorld));
     }
 
     /**

@@ -31,6 +31,7 @@ import net.william278.huskhomes.network.Broker;
 import net.william278.huskhomes.position.World;
 import net.william278.huskhomes.util.TransactionResolver;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 import redis.clients.jedis.Protocol;
 
 import java.util.*;
@@ -341,12 +342,27 @@ public final class Settings {
                 "If no /spawn has been set, (0, 0) will be used instead."})
         private RtpRadius region = new RtpRadius();
 
+        @Comment({"Per-world random teleport regions. World names are case-insensitive and may omit minecraft:",
+                "Worlds not listed here will use the default region above."})
+        private Map<String, RtpRadius> worldRegions = new HashMap<>();
+
         @Getter
         @Configuration
         @NoArgsConstructor
         public static class RtpRadius {
             private int min = 500;
             private int max = 5000;
+        }
+
+        @NotNull
+        public RtpRadius getRegion(@NotNull World world) {
+            final String worldName = normalizeWorldName(world.getName());
+            return worldRegions.entrySet().stream()
+                    .filter(entry -> entry.getValue() != null)
+                    .filter(entry -> normalizeWorldName(entry.getKey()).equals(worldName))
+                    .map(Map.Entry::getValue)
+                    .findFirst()
+                    .orElse(region);
         }
 
         @Comment("Mean of the normal distribution used to calculate the distance from the center of the world")
@@ -417,14 +433,33 @@ public final class Settings {
         @Comment("Map of economy actions to costs.")
         private Map<TransactionResolver.Action, Double> economyCosts = TransactionResolver.Action.getEconomyCosts();
 
+        @Comment({"Per-world /rtp costs. World names are case-insensitive and may omit minecraft:",
+                "Worlds not listed here will use economy_costs.RANDOM_TELEPORT."})
+        private Map<String, Double> randomTeleportWorldCosts = new HashMap<>();
+
         @Comment("Specify how many homes players can set for free, before they need to pay for more slots")
         private int freeHomeSlots = 5;
 
         public Optional<Double> getCost(@NotNull TransactionResolver.Action action) {
+            return getCost(action, null);
+        }
+
+        public Optional<Double> getCost(@NotNull TransactionResolver.Action action, @Nullable World world) {
             if (!enabled) {
                 return Optional.empty();
             }
-            return economyCosts.containsKey(action) ? Optional.of(economyCosts.get(action)) : Optional.empty();
+            if (action == TransactionResolver.Action.RANDOM_TELEPORT && world != null) {
+                final String worldName = normalizeWorldName(world.getName());
+                final Optional<Double> worldCost = randomTeleportWorldCosts.entrySet().stream()
+                        .filter(entry -> entry.getValue() != null)
+                        .filter(entry -> normalizeWorldName(entry.getKey()).equals(worldName))
+                        .map(Map.Entry::getValue)
+                        .findFirst();
+                if (worldCost.isPresent()) {
+                    return worldCost;
+                }
+            }
+            return Optional.ofNullable(economyCosts.get(action));
         }
     }
 
@@ -509,6 +544,11 @@ public final class Settings {
                     TreeMap::new
             ));
         }
+    }
+
+    @NotNull
+    private static String normalizeWorldName(@NotNull String worldName) {
+        return worldName.toLowerCase(Locale.ENGLISH).replace("minecraft:", "");
     }
 
 }

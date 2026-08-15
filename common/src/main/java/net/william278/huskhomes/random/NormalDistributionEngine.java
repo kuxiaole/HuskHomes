@@ -37,13 +37,11 @@ import java.util.logging.Level;
  */
 public final class NormalDistributionEngine extends RandomTeleportEngine {
 
-    private final Settings.RtpSettings.RtpRadius radius;
     private final float mean;
     private final float standardDeviation;
 
     public NormalDistributionEngine(@NotNull HuskHomes plugin) {
         super(plugin, "Normal Distribution");
-        this.radius = plugin.getSettings().getRtp().getRegion();
         this.mean = plugin.getSettings().getRtp().getDistributionMean();
         this.standardDeviation = plugin.getSettings().getRtp().getDistributionStandardDeviation();
 
@@ -99,6 +97,7 @@ public final class NormalDistributionEngine extends RandomTeleportEngine {
      * @return A generated location
      */
     private CompletableFuture<Optional<Location>> generateSafeLocation(@NotNull World world) {
+        final Settings.RtpSettings.RtpRadius radius = plugin.getSettings().getRtp().getRegion(world);
         return plugin.findSafeGroundLocation(generateLocation(
                 getCenterPoint(world), mean, standardDeviation,
                 radius.getMin(), radius.getMax()

@@ -24,12 +24,14 @@ import de.exlll.configlib.Configuration;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.william278.huskhomes.util.ListOptions;
 import org.apache.commons.text.StringEscapeUtils;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.TestOnly;
 
+import java.lang.reflect.Array;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 import java.util.Arrays;
 import java.util.Map;
 import java.util.Optional;
@@ -53,7 +55,7 @@ public class Locales {
 
     protected static final String DEFAULT_LOCALE = "en-gb";
 
-    private static final MiniMessage MINI_MESSAGE = MiniMessage.miniMessage();
+    private static final MiniMessageBridge MINI_MESSAGE = MiniMessageBridge.create();
 
     // The raw set of locales loaded from yaml
     private Map<String, String> locales = Maps.newTreeMap();
@@ -66,6 +68,23 @@ public class Locales {
     @NotNull
     public Map<String, String> getRawLocales() {
         return locales;
+    }
+
+    /**
+     * Add missing locale entries from a bundled/default locale set.
+     *
+     * @param defaults the default locales to read missing entries from
+     * @return the number of entries added
+     */
+    public int addMissingLocales(@NotNull Locales defaults) {
+        int added = 0;
+        for (Map.Entry<String, String> entry : defaults.locales.entrySet()) {
+            if (!locales.containsKey(entry.getKey())) {
+                locales.put(entry.getKey(), entry.getValue());
+                added++;
+            }
+        }
+        return added;
     }
 
     /**
@@ -123,6 +142,17 @@ public class Locales {
      */
     @NotNull
     public Component format(@NotNull String text) {
+        return formatText(text);
+    }
+
+    /**
+     * Returns a MiniMessage-formatted component.
+     *
+     * @param text The MiniMessage text to format
+     * @return A {@link Component} containing the formatted text
+     */
+    @NotNull
+    public static Component formatText(@NotNull String text) {
         return MINI_MESSAGE.deserialize(text);
     }
 
@@ -212,6 +242,84 @@ public class Locales {
         SUBTITLE,
         TITLE,
         NONE
+    }
+
+    private record MiniMessageBridge(@NotNull Object miniMessage, @NotNull Method deserialize,
+                                     @NotNull Object emptyResolvers, @NotNull Method escapeTags) {
+
+        @NotNull
+        private static MiniMessageBridge create() {
+            return create(nativeAdventureRoot()).or(() -> create(shadedAdventureRoot()))
+                    .orElseThrow(() -> new IllegalStateException("Failed to find a MiniMessage implementation"));
+        }
+
+        @NotNull
+        private static Optional<MiniMessageBridge> create(@NotNull String adventureRoot) {
+            try {
+                final ClassLoader loader = Locales.class.getClassLoader();
+                final Class<?> miniMessageType = Class.forName(
+                        adventureRoot + ".text.minimessage.MiniMessage", true, loader
+                );
+                final Class<?> tagResolverType = Class.forName(
+                        adventureRoot + ".text.minimessage.tag.resolver.TagResolver", true, loader
+                );
+                final Object miniMessage = miniMessageType.getMethod("miniMessage").invoke(null);
+                final Object emptyResolvers = Array.newInstance(tagResolverType, 0);
+                return Optional.of(new MiniMessageBridge(
+                        miniMessage,
+                        miniMessageType.getMethod("deserialize", String.class, emptyResolvers.getClass()),
+                        emptyResolvers,
+                        miniMessageType.getMethod("escapeTags", String.class)
+                ));
+            } catch (ReflectiveOperationException | LinkageError e) {
+                return Optional.empty();
+            }
+        }
+
+        @NotNull
+        private Component deserialize(@NotNull String text) {
+            try {
+                return (Component) deserialize.invoke(miniMessage, text, emptyResolvers);
+            } catch (IllegalAccessException e) {
+                throw new IllegalStateException("Failed to parse MiniMessage text", e);
+            } catch (InvocationTargetException e) {
+                throw rethrow("Failed to parse MiniMessage text", e);
+            }
+        }
+
+        @NotNull
+        private String escapeTags(@NotNull String text) {
+            try {
+                return (String) escapeTags.invoke(miniMessage, text);
+            } catch (IllegalAccessException e) {
+                throw new IllegalStateException("Failed to escape MiniMessage text", e);
+            } catch (InvocationTargetException e) {
+                throw rethrow("Failed to escape MiniMessage text", e);
+            }
+        }
+
+        @NotNull
+        private static RuntimeException rethrow(@NotNull String message, @NotNull InvocationTargetException e) {
+            final Throwable cause = e.getCause();
+            if (cause instanceof RuntimeException runtimeException) {
+                return runtimeException;
+            }
+            if (cause instanceof Error error) {
+                throw error;
+            }
+            return new IllegalStateException(message, cause);
+        }
+
+        @NotNull
+        private static String nativeAdventureRoot() {
+            return String.join(".", "net", "kyori", "adventure");
+        }
+
+        @NotNull
+        private static String shadedAdventureRoot() {
+            return String.join(".", "net", "william278", "huskhomes", "libraries", "adventure");
+        }
+
     }
 
 }

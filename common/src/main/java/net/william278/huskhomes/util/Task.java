@@ -94,7 +94,12 @@ public interface Task extends Runnable {
         Task.Async getAsyncTask(@NotNull Runnable runnable, long delayTicks);
 
         @NotNull
-        Task.Repeating getRepeatingTask(@NotNull Runnable runnable, long repeatingTicks);
+        Task.Repeating getRepeatingTask(@NotNull Runnable runnable, @Nullable OnlineUser user, long repeatingTicks);
+
+        @NotNull
+        default Task.Repeating getRepeatingTask(@NotNull Runnable runnable, long repeatingTicks) {
+            return getRepeatingTask(runnable, null, repeatingTicks);
+        }
 
         @NotNull
         default Task.Sync runSyncDelayed(@NotNull Runnable runnable, @Nullable OnlineUser user, long delayTicks) {

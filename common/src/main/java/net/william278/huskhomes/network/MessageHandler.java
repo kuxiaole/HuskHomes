@@ -149,6 +149,7 @@ public interface MessageHandler {
         Teleport.builder(getPlugin())
                 .teleporter(receiver)
                 .actions(TransactionResolver.Action.RANDOM_TELEPORT)
+                .transactionWorld(position.get().getWorld())
                 .target(position.get())
                 .buildAndComplete(true);
     }

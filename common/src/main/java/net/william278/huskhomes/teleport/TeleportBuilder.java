@@ -23,9 +23,11 @@ import lombok.Setter;
 import lombok.experimental.Accessors;
 import net.william278.huskhomes.HuskHomes;
 import net.william278.huskhomes.hook.EconomyHook;
+import net.william278.huskhomes.position.World;
 import net.william278.huskhomes.user.OnlineUser;
 import net.william278.huskhomes.util.TransactionResolver;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.Arrays;
 import java.util.List;
@@ -46,6 +48,9 @@ public class TeleportBuilder {
     @Setter
     private Teleport.Type type = Teleport.Type.TELEPORT;
     private List<TransactionResolver.Action> actions = List.of();
+    @Setter
+    @Nullable
+    private World transactionWorld;
 
     protected TeleportBuilder(@NotNull HuskHomes plugin) {
         this.plugin = plugin;
@@ -54,7 +59,7 @@ public class TeleportBuilder {
     @NotNull
     public Teleport toTeleport() throws TeleportationException {
         this.validateTeleport();
-        return new Teleport(executor, teleporter, target, type, updateLastPosition, actions, plugin);
+        return new Teleport(executor, teleporter, target, type, updateLastPosition, actions, transactionWorld, plugin);
     }
 
     @NotNull
@@ -67,7 +72,7 @@ public class TeleportBuilder {
         return new TimedTeleport(
                 executor, onlineTeleporter, target, type,
                 onlineTeleporter.getMaxTeleportWarmup(plugin.getSettings().getGeneral().getTeleportWarmupTime()),
-                updateLastPosition, actions, plugin
+                updateLastPosition, actions, transactionWorld, plugin
         );
     }
 

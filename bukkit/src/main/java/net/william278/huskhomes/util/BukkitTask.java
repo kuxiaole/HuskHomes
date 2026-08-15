@@ -125,9 +125,12 @@ public interface BukkitTask extends Task {
     class Repeating extends Task.Repeating implements BukkitTask {
 
         private ScheduledTask task;
+        private final @Nullable OnlineUser user;
 
-        protected Repeating(@NotNull HuskHomes plugin, @NotNull Runnable runnable, long repeatingTicks) {
+        protected Repeating(@NotNull HuskHomes plugin, @NotNull Runnable runnable,
+                            @Nullable OnlineUser user, long repeatingTicks) {
             super(plugin, runnable, repeatingTicks);
+            this.user = user;
         }
 
         @Override
@@ -145,6 +148,11 @@ public interface BukkitTask extends Task {
             }
 
             if (!cancelled) {
+                if (user != null) {
+                    final AttachedScheduler scheduler = ((BukkitHuskHomes) getPlugin()).getUserSyncScheduler(user);
+                    this.task = scheduler.runAtFixedRate(runnable, null, 1L, repeatingTicks);
+                    return;
+                }
                 final AsynchronousScheduler scheduler = ((BukkitHuskHomes) getPlugin()).getAsyncScheduler();
                 this.task = scheduler.runAtFixedRate(
                         runnable, Duration.ZERO,
@@ -175,8 +183,9 @@ public interface BukkitTask extends Task {
 
         @NotNull
         @Override
-        default Task.Repeating getRepeatingTask(@NotNull Runnable runnable, long repeatingTicks) {
-            return new Repeating(getPlugin(), runnable, repeatingTicks);
+        default Task.Repeating getRepeatingTask(@NotNull Runnable runnable,
+                                                @Nullable OnlineUser user, long repeatingTicks) {
+            return new Repeating(getPlugin(), runnable, user, repeatingTicks);
         }
 
         @Override

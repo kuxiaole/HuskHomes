@@ -20,7 +20,6 @@
 package net.william278.huskhomes.util;
 
 import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.william278.huskhomes.config.Locales;
 import org.jetbrains.annotations.NotNull;
 
@@ -33,8 +32,6 @@ import java.util.stream.Collectors;
  */
 @SuppressWarnings("unused")
 public class PaginatedList {
-
-    private static final MiniMessage MINI_MESSAGE = MiniMessage.miniMessage();
 
     @NotNull
     private final ListOptions options;
@@ -64,7 +61,7 @@ public class PaginatedList {
 
     @NotNull
     public Component getPage(final int page) throws PaginationException {
-        return MINI_MESSAGE.deserialize(getRawPage(page));
+        return Locales.formatText(getRawPage(page));
     }
 
     @NotNull

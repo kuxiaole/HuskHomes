@@ -185,14 +185,14 @@ public class RtpCommand extends Command implements UserListTabCompletable {
             }
         }
 
-        // Check they have sufficient funds
-        if (!plugin.validateTransaction(teleporter, TransactionResolver.Action.RANDOM_TELEPORT)) {
-            return Optional.empty();
-        }
-
         // Validate a cross-server RTP, if applicable
         if (plugin.getSettings().getRtp().isCrossServer() && !plugin.getServerName().equals(targetServer)) {
-            return validateCrossServerRtp(executor, worldName, targetServer);
+            final Optional<Map.Entry<World, String>> target = validateCrossServerRtp(executor, worldName, targetServer);
+            if (target.isPresent() && !plugin.validateTransaction(
+                    teleporter, TransactionResolver.Action.RANDOM_TELEPORT, target.get().getKey())) {
+                return Optional.empty();
+            }
+            return target;
         }
 
         // Find the local world
@@ -209,6 +209,11 @@ public class RtpCommand extends Command implements UserListTabCompletable {
         if (plugin.getSettings().getRtp().isWorldRtpRestricted(localWorld.get())) {
             plugin.getLocales().getLocale("error_rtp_restricted_world")
                     .ifPresent(executor::sendMessage);
+            return Optional.empty();
+        }
+
+        // Check they have sufficient funds for the target world
+        if (!plugin.validateTransaction(teleporter, TransactionResolver.Action.RANDOM_TELEPORT, localWorld.get())) {
             return Optional.empty();
         }
         return localWorld.map(world -> new AbstractMap.SimpleImmutableEntry<>(world, targetServer));
@@ -310,6 +315,7 @@ public class RtpCommand extends Command implements UserListTabCompletable {
                             .teleporter(teleporter)
                             .type(Teleport.Type.RANDOM_TELEPORT)
                             .actions(TransactionResolver.Action.RANDOM_TELEPORT)
+                            .transactionWorld(position.get().getWorld())
                             .target(position.get());
                     builder.buildAndComplete(executor.equals(teleporter), args);
                 });

@@ -70,13 +70,26 @@ public abstract class EconomyHook extends Hook {
     public final void notifyDeducted(@NotNull OnlineUser user, @NotNull HuskHomes plugin,
                                      @NotNull TransactionResolver.Action action) {
         plugin.getSettings().getEconomy().getCost(action)
-                .flatMap(cost -> plugin.getLocales().getLocale(
+                .ifPresent(cost -> notifyDeducted(user, plugin, action, cost));
+    }
+
+    /**
+     * Send the player a message notifying them that they have been charged for performing an action.
+     *
+     * @param user   the user to notify
+     * @param plugin the plugin instance
+     * @param action the action that was performed
+     * @param cost   the cost that was deducted
+     */
+    public final void notifyDeducted(@NotNull OnlineUser user, @NotNull HuskHomes plugin,
+                                     @NotNull TransactionResolver.Action action, double cost) {
+        plugin.getLocales().getLocale(
                         "economy_transaction_complete",
                         formatCurrency(cost),
                         Locales.escapeText(plugin.getLocales()
                                 .getRawLocale("economy_action_" + action.name().toLowerCase(Locale.ENGLISH))
                                 .orElse(action.name()))
-                ))
+                )
                 .ifPresent(user::sendMessage);
     }
 

@@ -23,8 +23,10 @@ import lombok.AllArgsConstructor;
 import lombok.Getter;
 import net.william278.huskhomes.HuskHomes;
 import net.william278.huskhomes.hook.EconomyHook;
+import net.william278.huskhomes.position.World;
 import net.william278.huskhomes.user.OnlineUser;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -48,12 +50,24 @@ public interface TransactionResolver {
      * @return {@code true} if the action can be performed, {@code false} otherwise
      */
     default boolean validateTransaction(@NotNull OnlineUser player, @NotNull Action action) {
-        return hasFunds(player, action) && isNotOnCooldown(player, action);
+        return validateTransaction(player, action, null);
+    }
+
+    /**
+     * Validates whether an {@link OnlineUser} can perform an {@link Action} with an optional target world context.
+     *
+     * @param player the {@link OnlineUser player} to perform the check on
+     * @param action the {@link Action action} to perform
+     * @param world  the target world of the action, if applicable
+     * @return {@code true} if the action can be performed, {@code false} otherwise
+     */
+    default boolean validateTransaction(@NotNull OnlineUser player, @NotNull Action action, @Nullable World world) {
+        return hasFunds(player, action, world) && isNotOnCooldown(player, action);
     }
 
     // Validates if the user has funds to perform an action
-    private boolean hasFunds(@NotNull OnlineUser player, @NotNull Action action) {
-        return getPlugin().getSettings().getEconomy().getCost(action).map(Math::abs)
+    private boolean hasFunds(@NotNull OnlineUser player, @NotNull Action action, @Nullable World world) {
+        return getPlugin().getSettings().getEconomy().getCost(action, world).map(Math::abs)
                 .flatMap(c -> player.hasPermission(Action.BYPASS_ECONOMY_PERMISSION)
                         ? Optional.empty() : Optional.of(c))
                 .map(c -> getEconomyHook()
@@ -120,13 +134,24 @@ public interface TransactionResolver {
      * @param action the {@link Action action} to deduct the cost from if needed
      */
     default void performTransaction(@NotNull OnlineUser player, @NotNull Action action) {
+        performTransaction(player, action, null);
+    }
+
+    /**
+     * Execute an economy transaction if needed, updating the player's balance.
+     *
+     * @param player the {@link OnlineUser player} to deduct the cost from if needed
+     * @param action the {@link Action action} to deduct the cost from if needed
+     * @param world  the target world of the action, if applicable
+     */
+    default void performTransaction(@NotNull OnlineUser player, @NotNull Action action, @Nullable World world) {
         getEconomyHook().ifPresent(hook -> getPlugin().getSettings().getEconomy()
-                .getCost(action).map(Math::abs)
+                .getCost(action, world).map(Math::abs)
                 .flatMap(c -> player.hasPermission(Action.BYPASS_ECONOMY_PERMISSION)
                         ? Optional.empty() : Optional.of(c))
                 .ifPresent(cost -> {
                     hook.changePlayerBalance(player, -cost);
-                    hook.notifyDeducted(player, getPlugin(), action);
+                    hook.notifyDeducted(player, getPlugin(), action, cost);
                 }));
 
         final long configCooldown = getPlugin().getSettings().getCooldowns().getCooldown(action);

@@ -112,6 +112,15 @@ public abstract class OnlineUser extends User implements Teleportable, CommandUs
     }
 
     /**
+     * Dispatch a raw MiniMessage-formatted chat message to this player.
+     *
+     * @param message the raw MiniMessage message to send
+     */
+    public void sendRichMessage(@NotNull String message) {
+        sendMessage(plugin.getLocales().format(message));
+    }
+
+    /**
      * Dispatch a message to this player.
      *
      * @param message the {@link Component} to send

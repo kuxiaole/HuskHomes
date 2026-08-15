@@ -219,8 +219,8 @@ public class RequestsManager {
             plugin.getLocales().getLocale((request.getType() == TeleportRequest.Type.TPA ? "tpa" : "tpahere")
                             + "_request_received", request.getRequesterName())
                     .ifPresent(recipient::sendMessage);
-            plugin.getLocales().getLocale("teleport_request_buttons", request.getRequesterName())
-                    .ifPresent(recipient::sendMessage);
+            plugin.getLocales().getRawLocale("teleport_request_buttons", request.getRequesterName())
+                    .ifPresent(recipient::sendRichMessage);
             plugin.getSettings().getGeneral().getSoundEffects()
                     .get(Settings.SoundEffectAction.TELEPORT_REQUEST_RECEIVED)
                     .ifPresent(recipient::playSound);
