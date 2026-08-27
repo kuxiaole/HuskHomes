@@ -391,9 +391,11 @@ public final class Settings {
         @Comment("Whether or not RTP should perform cross-server.")
         private boolean crossServer = false;
 
-        @Comment({"List of server in which /rtp is allowed. (Only relevant when using cross server mode WITH REDIS)",
-                "If a server is not defined here the RTP logic has no way of knowing its existence.",
-        "Unless specified, the default world name used as targeted world is the name of the world the player currently standing in."})
+        @Comment({"List of servers and worlds available for cross-server /rtp.",
+                "For /rtp <server> <world> or /rtp <world> <server>, the world must be listed for that server.",
+                "Server names must match server.yml and the proxy. The current server may be omitted when using it locally.",
+                "When no server is specified, Redis cross-server RTP may select one of these servers automatically.",
+                "Unless specified, the default target world is the world the player is currently standing in."})
         private Map<String, List<String>> randomTargetServers = new HashMap<>(
                 Map.of("server", List.of("world", "world_nether", "world_the_end"))
         );

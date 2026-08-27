@@ -23,6 +23,7 @@ import net.william278.huskhomes.HuskHomes;
 import net.william278.huskhomes.network.Broker;
 import net.william278.huskhomes.network.Message;
 import net.william278.huskhomes.network.Payload;
+import net.william278.huskhomes.position.Position;
 import net.william278.huskhomes.position.World;
 import net.william278.huskhomes.teleport.Teleport;
 import net.william278.huskhomes.teleport.TeleportBuilder;
@@ -36,12 +37,10 @@ import java.util.*;
 
 public class RtpCommand extends Command implements UserListTabCompletable {
 
-    private final Random random = new Random();
-
     protected RtpCommand(@NotNull HuskHomes plugin) {
         super(
                 List.of("rtp"),
-                "[player] [<world> [server]|<world>]",
+                "[player] [<server> <world>|<world> [server]|<world>]",
                 plugin
         );
 
@@ -52,101 +51,285 @@ public class RtpCommand extends Command implements UserListTabCompletable {
 
     @Override
     public void execute(@NotNull CommandUser executor, @NotNull String[] args) {
-        final Optional<OnlineUser> optionalTeleporter = args.length >= 1 ? plugin.getOnlineUser(args[0])
-                : executor instanceof OnlineUser ? Optional.of((OnlineUser) executor) : Optional.empty();
-        if (optionalTeleporter.isEmpty()) {
+        final Optional<OnlineUser> exactTeleporter = args.length > 0
+                ? plugin.getOnlineUserExact(args[0]) : Optional.empty();
+        final boolean serverWorldSyntax = isServerWorldPair(args);
+        final Optional<OnlineUser> optionalTeleporter = exactTeleporter.or(() ->
+                args.length > 0 && !isKnownServer(args[0]) && !serverWorldSyntax
+                        ? plugin.getOnlineUser(args[0]) : Optional.empty());
+        final boolean selfTargetSyntax = optionalTeleporter.isEmpty() && executor instanceof OnlineUser
+                && (args.length == 0 || (args.length == 1 && isKnownServer(args[0]))
+                || serverWorldSyntax);
+
+        final OnlineUser teleporter;
+        final int targetStart;
+        if (selfTargetSyntax) {
+            teleporter = (OnlineUser) executor;
+            targetStart = 0;
+        } else if (optionalTeleporter.isPresent()) {
+            teleporter = optionalTeleporter.get();
+            targetStart = 1;
+        } else if (executor instanceof OnlineUser online && args.length == 1) {
+            // A single unknown argument from a player is treated as a world name.
+            teleporter = online;
+            targetStart = 0;
+        } else {
             if (args.length == 0) {
                 plugin.getLocales().getLocale("error_invalid_syntax", getUsage())
                         .ifPresent(executor::sendMessage);
-                return;
+            } else {
+                plugin.getLocales().getLocale("error_player_not_found", args[0])
+                        .ifPresent(executor::sendMessage);
             }
+            return;
+        }
 
-            plugin.getLocales().getLocale("error_player_not_found", args[0])
+        final String[] targetArgs = Arrays.copyOfRange(args, targetStart, args.length);
+        final Optional<RtpTarget> target = parseTarget(teleporter, targetArgs);
+        if (target.isEmpty()) {
+            plugin.getLocales().getLocale("error_invalid_syntax", getUsage())
                     .ifPresent(executor::sendMessage);
             return;
         }
 
-        final OnlineUser teleporter = optionalTeleporter.get();
+        validateRtp(teleporter, executor, target.get().worldName(), target.get().serverName())
+                .ifPresent(destination -> executeRtp(teleporter, executor, destination.world(), destination.server(),
+                        destination.explicitServer(), args));
+    }
 
-        // Determine the target world and server based on the command arguments
-        String worldName = teleporter.getPosition().getWorld().getName();
-        String targetServer = null;
-
-        if (args.length == 2) {
-            // If there's only one argument after the player name, it could be either a world or a server
-            if (plugin.getSettings().getRtp().getRandomTargetServers().containsKey(args[1])) {
-                targetServer = args[1];
-                worldName = teleporter.getPosition().getWorld().getName();
-            } else {
-                worldName = args[1];
-            }
-        } else if (args.length > 2) {
-            // If two arguments are provided after the player name, treat them as world and server
-            worldName = args[1];
-            targetServer = args[2];
+    private boolean isServerWorldPair(@NotNull String[] args) {
+        if (args.length != 2) {
+            return false;
         }
+        final boolean firstIsServer = isKnownServer(args[0]);
+        final boolean secondIsServer = isKnownServer(args[1]);
+        return firstIsServer != secondIsServer;
+    }
 
-        // Validate world and server, and execute RTP
-        validateRtp(teleporter, executor, worldName.replace("minecraft:", ""), targetServer)
-                .ifPresent(entry -> executeRtp(teleporter, executor, entry.getKey(), entry.getValue(), args));
+    @NotNull
+    private Optional<RtpTarget> parseTarget(@NotNull OnlineUser teleporter, @NotNull String[] args) {
+        final String currentWorld = teleporter.getPosition().getWorld().getName();
+        return switch (args.length) {
+            case 0 -> Optional.of(new RtpTarget(normalizeWorldName(currentWorld), null));
+            case 1 -> {
+                final String server = resolveServer(args[0]);
+                yield server == null
+                        ? Optional.of(new RtpTarget(normalizeWorldName(args[0]), null))
+                        : Optional.of(new RtpTarget(normalizeWorldName(currentWorld), server));
+            }
+            case 2 -> {
+                final String firstServer = resolveServer(args[0]);
+                final String secondServer = resolveServer(args[1]);
+                if (firstServer != null && secondServer == null) {
+                    yield Optional.of(new RtpTarget(normalizeWorldName(args[1]), firstServer));
+                }
+                if (firstServer == null && secondServer != null) {
+                    yield Optional.of(new RtpTarget(normalizeWorldName(args[0]), secondServer));
+                }
+                yield Optional.empty();
+            }
+            default -> Optional.empty();
+        };
+    }
+
+    @Nullable
+    private String resolveServer(@NotNull String name) {
+        if (plugin.getServerName().equalsIgnoreCase(name)) {
+            return plugin.getServerName();
+        }
+        return plugin.getSettings().getRtp().getRandomTargetServers().keySet().stream()
+                .filter(server -> server.equalsIgnoreCase(name))
+                .findFirst().orElse(null);
+    }
+
+    private boolean isKnownServer(@NotNull String name) {
+        return resolveServer(name) != null;
+    }
+
+    @NotNull
+    private Optional<World> findLocalWorld(@NotNull String name) {
+        final String normalizedName = normalizeWorldName(name);
+        return plugin.getWorlds().stream()
+                .filter(world -> normalizeWorldName(world.getName()).equals(normalizedName))
+                .findFirst();
+    }
+
+    private boolean isLocalWorld(@NotNull String name) {
+        return findLocalWorld(name).isPresent();
+    }
+
+    private boolean isConfiguredWorld(@NotNull String name) {
+        final String normalizedName = normalizeWorldName(name);
+        return plugin.getSettings().getRtp().getRandomTargetServers().values().stream()
+                .filter(Objects::nonNull)
+                .flatMap(Collection::stream)
+                .map(RtpCommand::normalizeWorldName)
+                .anyMatch(normalizedName::equals);
+    }
+
+    @NotNull
+    private List<String> getConfiguredWorlds(@NotNull String server) {
+        return plugin.getSettings().getRtp().getRandomTargetServers().entrySet().stream()
+                .filter(entry -> entry.getKey().equalsIgnoreCase(server))
+                .map(Map.Entry::getValue)
+                .filter(Objects::nonNull)
+                .flatMap(Collection::stream)
+                .distinct()
+                .sorted(String.CASE_INSENSITIVE_ORDER)
+                .toList();
+    }
+
+    @NotNull
+    private static String normalizeWorldName(@NotNull String name) {
+        return name.toLowerCase(Locale.ENGLISH).replace("minecraft:", "");
+    }
+
+    private record RtpTarget(@NotNull String worldName, @Nullable String serverName) {
+    }
+
+    private record RtpDestination(@NotNull World world, @Nullable String server, boolean explicitServer) {
     }
 
     @Nullable
     @Override
     public List<String> suggest(@NotNull CommandUser user, @NotNull String[] args) {
-        return switch (args.length) {
-            case 0, 1 -> user.hasPermission(getPermission("other"))
+        final boolean hasOtherPermission = user.hasPermission(getPermission("other"));
+        final boolean firstIsPlayer = args.length > 0 && plugin.getOnlineUserExact(args[0]).isPresent();
+        final int targetStart = firstIsPlayer ? 1 : 0;
+        if (args.length == 0) {
+            return hasOtherPermission
                     ? UserListTabCompletable.super.suggest(user, args)
                     : user instanceof OnlineUser online ? List.of(online.getName()) : List.of();
-
-            case 2 -> {
-                String input = args[1].toLowerCase();
-
-                // Check if the input could be a world or a server name
-                List<String> possibleSuggestions = new ArrayList<>();
-
-                // Suggest available servers if user has permission
-                possibleSuggestions.addAll(plugin.getSettings().getRtp().getRandomTargetServers().keySet().stream()
-                        .filter(server -> user.hasPermission(getPermission(server)))
-                        .toList());
-
-                // Additionally suggest worlds that the user has permission to RTP into
-                possibleSuggestions.addAll(plugin.getWorlds().stream()
-                        .filter(world -> !plugin.getSettings().getRtp().isWorldRtpRestricted(world))
-                        .map(World::getName)
-                        .filter(world -> user.hasPermission(getPermission(world)))
-                        .toList());
-
-                if (!input.isEmpty()) {
-                    yield possibleSuggestions.stream()
-                            .filter(suggestion -> suggestion.toLowerCase().startsWith(input))
-                            .toList();
-                }
-
-                yield possibleSuggestions;
+        }
+        if (args.length == 1 && !firstIsPlayer) {
+            final List<String> suggestions = new ArrayList<>();
+            if (hasOtherPermission) {
+                suggestions.addAll(plugin.getUserList().stream().map(net.william278.huskhomes.user.User::getName).toList());
+            } else if (user instanceof OnlineUser online) {
+                suggestions.add(online.getName());
             }
-            case 3 -> {
-                // If worldName is a world, suggest servers that contain the world
-                String worldName = args[1];
+            suggestions.addAll(getTargetServers().stream()
+                    .filter(server -> user.hasPermission(getPermission(server)))
+                    .toList());
+            suggestions.addAll(getTargetWorlds().stream()
+                    .filter(world -> user.hasPermission(getPermission(world)))
+                    .toList());
+            final String input = args[0].toLowerCase(Locale.ENGLISH);
+            return suggestions.stream()
+                    .filter(suggestion -> suggestion.toLowerCase(Locale.ENGLISH).startsWith(input))
+                    .distinct()
+                    .toList();
+        }
 
-                List<String> possibleSuggestions = new ArrayList<>(plugin.getWorlds().stream()
-                        .filter(world -> !plugin.getSettings().getRtp().isWorldRtpRestricted(world))
-                        .map(World::getName)
-                        .filter(world -> user.hasPermission(getPermission(world)))
-                        .toList());
+        final int targetIndex = args.length - targetStart - 1;
+        final String input = args[args.length - 1].toLowerCase(Locale.ENGLISH);
+        final List<String> servers = getTargetServers().stream()
+                .filter(server -> user.hasPermission(getPermission(server)))
+                .sorted(String.CASE_INSENSITIVE_ORDER)
+                .toList();
+        final List<String> worlds = getTargetWorlds().stream()
+                .filter(world -> user.hasPermission(getPermission(world)))
+                .sorted(String.CASE_INSENSITIVE_ORDER)
+                .toList();
 
-                if (possibleSuggestions.contains(worldName)) {
-                    yield plugin.getSettings().getRtp().getRandomTargetServers().entrySet().stream()
-                            .filter(entry -> entry.getValue().contains(worldName))
-                            .map(Map.Entry::getKey)
-                            .toList();
-                }
-
-                yield List.of();
+        // First target argument can be a server or a world. After one target,
+        // complete the missing counterpart in either order.
+        final List<String> suggestions;
+        if (targetIndex == 0) {
+            suggestions = new ArrayList<>(servers);
+            suggestions.addAll(worlds);
+        } else if (targetIndex == 1) {
+            final String previous = args[args.length - 2];
+            if (isKnownServer(previous)) {
+                final String server = resolveServer(previous);
+                suggestions = server == null ? List.of() : getWorldsForServer(server, user);
+            } else if (isLocalWorld(previous) || isConfiguredWorld(previous)) {
+                suggestions = getServersForWorld(previous, user);
+            } else {
+                suggestions = List.of();
             }
+        } else {
+            suggestions = List.of();
+        }
+        return suggestions.stream()
+                .filter(suggestion -> suggestion.toLowerCase(Locale.ENGLISH).startsWith(input))
+                .toList();
+    }
 
-            default -> null;
-        };
+    @NotNull
+    private List<String> getTargetServers() {
+        final List<String> servers = new ArrayList<>();
+        if (isCrossServerRtpAvailable()) {
+            servers.addAll(plugin.getSettings().getRtp().getRandomTargetServers().keySet());
+        }
+        servers.add(plugin.getServerName());
+        return servers.stream().distinct().sorted(String.CASE_INSENSITIVE_ORDER).toList();
+    }
+
+    @NotNull
+    private List<String> getTargetWorlds() {
+        final List<String> worlds = new ArrayList<>(plugin.getWorlds().stream()
+                .filter(world -> !plugin.getSettings().getRtp().isWorldRtpRestricted(world))
+                .map(World::getName)
+                .toList());
+        if (isCrossServerRtpAvailable()) {
+            plugin.getSettings().getRtp().getRandomTargetServers().values().stream()
+                    .filter(Objects::nonNull)
+                    .flatMap(Collection::stream)
+                    .distinct()
+                    .filter(world -> !isWorldRtpRestricted(world))
+                    .forEach(worlds::add);
+        }
+        return worlds.stream().distinct().sorted(String.CASE_INSENSITIVE_ORDER).toList();
+    }
+
+    @NotNull
+    private List<String> getWorldsForServer(@NotNull String server, @NotNull CommandUser user) {
+        if (server.equalsIgnoreCase(plugin.getServerName())) {
+            return plugin.getWorlds().stream()
+                    .filter(world -> !plugin.getSettings().getRtp().isWorldRtpRestricted(world))
+                    .map(World::getName)
+                    .filter(world -> user.hasPermission(getPermission(world)))
+                    .distinct()
+                    .sorted(String.CASE_INSENSITIVE_ORDER)
+                    .toList();
+        }
+        if (!isCrossServerRtpAvailable()) {
+            return List.of();
+        }
+        return getConfiguredWorlds(server).stream()
+                .filter(world -> !isWorldRtpRestricted(world))
+                .filter(world -> user.hasPermission(getPermission(world)))
+                .toList();
+    }
+
+    @NotNull
+    private List<String> getServersForWorld(@NotNull String worldName, @NotNull CommandUser user) {
+        final String normalizedWorldName = normalizeWorldName(worldName);
+        final List<String> servers = new ArrayList<>();
+        if (isLocalWorld(worldName) && user.hasPermission(getPermission(plugin.getServerName()))) {
+            servers.add(plugin.getServerName());
+        }
+        if (isCrossServerRtpAvailable()) {
+            plugin.getSettings().getRtp().getRandomTargetServers().entrySet().stream()
+                    .filter(entry -> entry.getValue() != null && entry.getValue().stream()
+                            .map(RtpCommand::normalizeWorldName)
+                            .anyMatch(normalizedWorldName::equals))
+                    .map(Map.Entry::getKey)
+                    .filter(server -> user.hasPermission(getPermission(server)))
+                    .forEach(servers::add);
+        }
+        return servers.stream().distinct().sorted(String.CASE_INSENSITIVE_ORDER).toList();
+    }
+
+    private boolean isCrossServerRtpAvailable() {
+        return plugin.getSettings().getRtp().isCrossServer()
+                && plugin.getSettings().getCrossServer().isEnabled()
+                && plugin.getBroker().isPresent();
+    }
+
+    private boolean isWorldRtpRestricted(@NotNull String worldName) {
+        return plugin.getSettings().getRtp().isWorldRtpRestricted(World.from(normalizeWorldName(worldName)));
     }
 
     /**
@@ -158,8 +341,8 @@ public class RtpCommand extends Command implements UserListTabCompletable {
      * @param targetServer The server name to teleport to (optional)
      * @return A pair of the target world and server to use for teleportation, if valid
      */
-    private Optional<Map.Entry<World, String>> validateRtp(@NotNull OnlineUser teleporter, @NotNull CommandUser executor,
-                                                           @NotNull String worldName, @Nullable String targetServer) {
+    private Optional<RtpDestination> validateRtp(@NotNull OnlineUser teleporter, @NotNull CommandUser executor,
+                                                  @NotNull String worldName, @Nullable String targetServer) {
         // Check permissions if the user is being teleported by another player
         if (!executor.equals(teleporter) && !executor.hasPermission(getPermission("other"))) {
             plugin.getLocales().getLocale("error_no_permission")
@@ -167,17 +350,21 @@ public class RtpCommand extends Command implements UserListTabCompletable {
             return Optional.empty();
         }
 
+        final boolean differentWorld = !normalizeWorldName(worldName)
+                .equals(normalizeWorldName(teleporter.getPosition().getWorld().getName()));
+        final boolean remoteServer = targetServer != null
+                && !teleporter.getPosition().getServer().equalsIgnoreCase(targetServer);
+
         // Users can always RTP within the world and server they're currently on
-        if (!worldName.equals(teleporter.getPosition().getWorld().getName()) ||
-                (targetServer != null && !teleporter.getPosition().getServer().equals(targetServer))) {
-            if (!worldName.equals(teleporter.getPosition().getWorld().getName()) &&
+        if (differentWorld || remoteServer) {
+            if (differentWorld &&
                     !teleporter.hasPermission(getPermission(worldName))) {
                 plugin.getLocales().getLocale("error_no_permission")
                         .ifPresent(executor::sendMessage);
                 return Optional.empty();
             }
 
-            if (targetServer != null && !teleporter.getPosition().getServer().equals(targetServer) &&
+            if (remoteServer &&
                     !teleporter.hasPermission(getPermission(targetServer))) {
                 plugin.getLocales().getLocale("error_no_permission")
                         .ifPresent(executor::sendMessage);
@@ -185,20 +372,40 @@ public class RtpCommand extends Command implements UserListTabCompletable {
             }
         }
 
-        // Validate a cross-server RTP, if applicable
-        if (plugin.getSettings().getRtp().isCrossServer() && !plugin.getServerName().equals(targetServer)) {
-            final Optional<Map.Entry<World, String>> target = validateCrossServerRtp(executor, worldName, targetServer);
+        final boolean crossServerAvailable = plugin.getSettings().getCrossServer().isEnabled()
+                && plugin.getBroker().isPresent();
+
+        // An explicitly selected remote server requires cross-server RTP and a broker.
+        if (remoteServer && (!plugin.getSettings().getRtp().isCrossServer() || !crossServerAvailable)) {
+            plugin.getLocales().getLocale("error_invalid_server")
+                    .ifPresent(executor::sendMessage);
+            return Optional.empty();
+        }
+
+        // An explicit reference to this server is just a local RTP request. It must not
+        // require this server to be listed in random_target_servers.
+        if (!remoteServer && targetServer != null) {
+            targetServer = plugin.getServerName();
+        }
+
+        // Preserve the original automatic cross-server RTP behavior for Redis. Explicitly selected
+        // remote servers use the pending-teleport flow below and work with either broker type.
+        final boolean automaticRedisRtp = targetServer == null
+                && plugin.getSettings().getRtp().isCrossServer()
+                && crossServerAvailable
+                && plugin.getSettings().getCrossServer().getBrokerType() == Broker.Type.REDIS;
+        if ((remoteServer || automaticRedisRtp) && plugin.getSettings().getRtp().isCrossServer()
+                && crossServerAvailable) {
+            final Optional<RtpDestination> target = validateCrossServerRtp(executor, worldName, targetServer);
             if (target.isPresent() && !plugin.validateTransaction(
-                    teleporter, TransactionResolver.Action.RANDOM_TELEPORT, target.get().getKey())) {
+                    teleporter, TransactionResolver.Action.RANDOM_TELEPORT, target.get().world())) {
                 return Optional.empty();
             }
             return target;
         }
 
         // Find the local world
-        final Optional<World> localWorld = plugin.getWorlds().stream().filter((world) -> world
-                .getName().replace("minecraft:", "")
-                .equalsIgnoreCase(worldName)).findFirst();
+        final Optional<World> localWorld = findLocalWorld(worldName);
         if (localWorld.isEmpty()) {
             plugin.getLocales().getLocale("error_invalid_world", worldName)
                     .ifPresent(executor::sendMessage);
@@ -216,7 +423,7 @@ public class RtpCommand extends Command implements UserListTabCompletable {
         if (!plugin.validateTransaction(teleporter, TransactionResolver.Action.RANDOM_TELEPORT, localWorld.get())) {
             return Optional.empty();
         }
-        return localWorld.map(world -> new AbstractMap.SimpleImmutableEntry<>(world, targetServer));
+        return Optional.of(new RtpDestination(localWorld.get(), targetServer, targetServer != null));
     }
 
     /**
@@ -229,32 +436,47 @@ public class RtpCommand extends Command implements UserListTabCompletable {
      * @param targetServer The server name to teleport to (optional)
      * @return A pair of the target world and server to use for teleportation, if valid
      */
-    private Optional<Map.Entry<World, String>> validateCrossServerRtp(CommandUser executor, String worldName, String targetServer) {
+    private Optional<RtpDestination> validateCrossServerRtp(CommandUser executor, String worldName,
+                                                             String targetServer) {
         // Get a list of servers that have the specified world
         Map<String, List<String>> randomTargetServers = plugin.getSettings().getRtp().getRandomTargetServers();
+        final String normalizedWorldName = normalizeWorldName(worldName);
         List<String> eligibleServers = randomTargetServers.entrySet().stream()
-                .filter(entry -> entry.getValue().contains(worldName))
+                .filter(entry -> entry.getValue() != null && entry.getValue().stream()
+                        .map(RtpCommand::normalizeWorldName)
+                        .anyMatch(normalizedWorldName::equals))
                 .map(Map.Entry::getKey)
                 .toList();
 
         // If targetServer is specified, validate it; otherwise, pick a random eligible server
-        String selectedServer = targetServer != null ? targetServer :
-                (!eligibleServers.isEmpty() ? eligibleServers.get(random.nextInt(eligibleServers.size())) : null);
+        String selectedServer = targetServer != null ? resolveServer(targetServer) :
+                (!eligibleServers.isEmpty()
+                        ? eligibleServers.get(java.util.concurrent.ThreadLocalRandom.current()
+                        .nextInt(eligibleServers.size())) : null);
 
         // If no server found or the specified server is invalid, return an error
-        if (selectedServer == null || (targetServer != null && !eligibleServers.contains(targetServer))) {
-            plugin.getLocales().getLocale("error_invalid_world", worldName)
+        if (selectedServer == null || (targetServer != null && !eligibleServers.stream()
+                .anyMatch(server -> server.equalsIgnoreCase(selectedServer)))) {
+            plugin.getLocales().getLocale(targetServer == null ? "error_invalid_world" : "error_invalid_server")
                     .ifPresent(executor::sendMessage);
             return Optional.empty();
         }
 
         Optional<World> targetWorld = plugin.getWorlds().stream()
-                .filter(world -> world.getName().replace("minecraft:", "")
-                        .equalsIgnoreCase(worldName))
+                .filter(world -> normalizeWorldName(world.getName()).equals(normalizedWorldName))
                 .findFirst()
-                .or(() -> Optional.of(World.from(worldName)));
+                .or(() -> Optional.of(World.from(
+                        normalizedWorldName,
+                        new UUID(0, 0),
+                        World.Environment.match(normalizedWorldName))));
 
-        return targetWorld.map(world -> new AbstractMap.SimpleImmutableEntry<>(world, selectedServer));
+        if (targetWorld.isPresent() && plugin.getSettings().getRtp().isWorldRtpRestricted(targetWorld.get())) {
+            plugin.getLocales().getLocale("error_rtp_restricted_world")
+                    .ifPresent(executor::sendMessage);
+            return Optional.empty();
+        }
+
+        return targetWorld.map(world -> new RtpDestination(world, selectedServer, targetServer != null));
     }
 
     /**
@@ -268,18 +490,31 @@ public class RtpCommand extends Command implements UserListTabCompletable {
      * @param args         Arguments to pass to the RTP engine
      */
     private void executeRtp(@NotNull OnlineUser teleporter, @NotNull CommandUser executor,
-                            @NotNull World world, @Nullable String targetServer, @NotNull String[] args) {
+                            @NotNull World world, @Nullable String targetServer, boolean explicitServer,
+                            @NotNull String[] args) {
         // Generate a random position
         plugin.getLocales().getLocale("teleporting_random_generation")
                 .ifPresent(teleporter::sendMessage);
 
-        if (plugin.getSettings().getRtp().isCrossServer() && plugin.getSettings().getCrossServer().isEnabled()
-            && plugin.getSettings().getCrossServer().getBrokerType() == Broker.Type.REDIS) {
-            if (targetServer == null || targetServer.equals(plugin.getServerName())) {
-                performLocalRTP(teleporter, executor, world, args);
-                return;
-            }
+        if (targetServer != null && !targetServer.equalsIgnoreCase(plugin.getServerName())
+                && explicitServer) {
+            // Store a placeholder position so the normal cross-server teleport state can move the
+            // player first. The target server generates the actual safe RTP position after joining.
+            final Position pendingRtp = Position.at(0d, 128d, 0d, world, targetServer);
+            Teleport.builder(plugin)
+                    .teleporter(teleporter)
+                    .type(Teleport.Type.RANDOM_TELEPORT)
+                    .actions(TransactionResolver.Action.RANDOM_TELEPORT)
+                    .transactionWorld(world)
+                    .target(pendingRtp)
+                            .buildAndComplete(false);
+            return;
+        }
 
+        if (targetServer != null && !targetServer.equalsIgnoreCase(plugin.getServerName())
+                && plugin.getSettings().getRtp().isCrossServer()
+                && plugin.getSettings().getCrossServer().isEnabled()
+                && plugin.getSettings().getCrossServer().getBrokerType() == Broker.Type.REDIS) {
             plugin.getBroker().ifPresent(b -> Message.builder()
                     .type(Message.MessageType.REQUEST_RTP_LOCATION)
                     .target(targetServer, Message.TargetType.SERVER)
@@ -288,7 +523,7 @@ public class RtpCommand extends Command implements UserListTabCompletable {
             return;
         }
 
-        performLocalRTP(teleporter, executor, world, args);
+        performLocalRTP(teleporter, executor, world, new String[0]);
     }
 
     /**
@@ -299,10 +534,10 @@ public class RtpCommand extends Command implements UserListTabCompletable {
      * @param world      the world to teleport to
      * @param args       rtp engine args
      */
-    private void performLocalRTP(@NotNull OnlineUser teleporter, @NotNull CommandUser executor, @NotNull World world,
-                                 @NotNull String[] args) {
+    private void performLocalRTP(@NotNull OnlineUser teleporter, @NotNull CommandUser executor,
+                                 @NotNull World world, @NotNull String[] args) {
         plugin.getRandomTeleportEngine()
-                .getRandomPosition(world, args.length > 1 ? removeFirstArg(args) : args)
+                .getRandomPosition(world, args)
                 .thenAccept(position -> {
                     if (position.isEmpty()) {
                         plugin.getLocales().getLocale("error_rtp_randomization_timeout")

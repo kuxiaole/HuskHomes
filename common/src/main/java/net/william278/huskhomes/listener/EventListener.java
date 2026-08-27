@@ -142,6 +142,11 @@ public abstract class EventListener {
                 return;
             }
 
+            if (teleport.getType() == Teleport.Type.RANDOM_TELEPORT) {
+                handleInboundRandomTeleport(teleporter, teleport);
+                return;
+            }
+
             try {
                 teleporter.teleportLocally(
                         (Position) teleport.getTarget(),
@@ -154,6 +159,72 @@ public abstract class EventListener {
             teleport.displayTeleportingComplete(teleporter);
             teleporter.handleInvulnerability();
         });
+    }
+
+    /**
+     * Generate the random destination on the server the player has just joined.
+     * The source server has already validated and charged the transaction; this
+     * continuation therefore deliberately builds a teleport without actions.
+     */
+    private void handleInboundRandomTeleport(@NotNull OnlineUser teleporter, @NotNull Teleport pendingTeleport) {
+        if (!(pendingTeleport.getTarget() instanceof Position requestedPosition)
+                || !requestedPosition.getServer().equalsIgnoreCase(plugin.getServerName())) {
+            clearInboundRandomTeleport(teleporter);
+            return;
+        }
+
+        // Resolve the destination world while running in the joining player's owner context.
+        // The random engine itself performs chunk work asynchronously; its completion is hopped
+        // back to the entity scheduler before a live player is touched.
+        plugin.runSync(() -> {
+            final String requestedWorld = normalizeWorldName(requestedPosition.getWorld().getName());
+            final Optional<World> localWorld = plugin.getWorlds().stream()
+                    .filter(world -> normalizeWorldName(world.getName()).equals(requestedWorld))
+                    .findFirst();
+            if (localWorld.isEmpty()) {
+                clearInboundRandomTeleport(teleporter);
+                plugin.getLocales().getLocale("error_invalid_world", requestedPosition.getWorld().getName())
+                        .ifPresent(teleporter::sendMessage);
+                return;
+            }
+
+            plugin.getRandomTeleportEngine().getRandomPosition(localWorld.get(), new String[0])
+                    .whenComplete((position, error) -> plugin.runSync(() -> {
+                        if (error != null) {
+                            clearInboundRandomTeleport(teleporter);
+                            plugin.log(java.util.logging.Level.WARNING,
+                                    "Failed to generate an inbound cross-server RTP location", error);
+                            plugin.getLocales().getLocale("error_rtp_randomization_timeout")
+                                    .ifPresent(teleporter::sendMessage);
+                            return;
+                        }
+                        if (position == null || position.isEmpty()) {
+                            clearInboundRandomTeleport(teleporter);
+                            plugin.getLocales().getLocale("error_rtp_randomization_timeout")
+                                    .ifPresent(teleporter::sendMessage);
+                            return;
+                        }
+
+                        // The source server already performed the economy transaction. Do not
+                        // attach RANDOM_TELEPORT actions to this continuation or charge twice.
+                        Teleport.builder(plugin)
+                                .teleporter(teleporter)
+                                .type(Teleport.Type.RANDOM_TELEPORT)
+                                .updateLastPosition(false)
+                                .target(position.get())
+                                .buildAndComplete(false);
+                        clearInboundRandomTeleport(teleporter);
+                    }, teleporter));
+        }, teleporter);
+    }
+
+    private void clearInboundRandomTeleport(@NotNull OnlineUser teleporter) {
+        plugin.runAsync(() -> plugin.getDatabase().clearCurrentTeleport(teleporter));
+    }
+
+    @NotNull
+    private static String normalizeWorldName(@NotNull String name) {
+        return name.toLowerCase(java.util.Locale.ENGLISH).replace("minecraft:", "");
     }
 
     /**

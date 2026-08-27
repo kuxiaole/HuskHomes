@@ -165,6 +165,15 @@ rtp:
   restricted_worlds:
     - world_nether
     - world_the_end
+  # Servers and worlds available for cross-server /rtp.
+  # Use /rtp <server> <world> or /rtp <world> <server> to switch servers first,
+  # then generate the random position on the destination server.
+  # Server names must match server.yml and the proxy.
+  random_target_servers:
+    server:
+      - world
+      - world_nether
+      - world_the_end
 # Action cooldown settings. Docs: https://william278.net/docs/huskhomes/cooldowns
 cooldowns:
   # Whether to apply a cooldown between performing certain actions

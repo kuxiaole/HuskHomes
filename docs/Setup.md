@@ -53,8 +53,12 @@ These instructions are for installing HuskHomes on multiple Spigot or Fabric ser
 
 When using Cross-Server RTP 3 things must be true:
 1. You must set `rtp.cross-server` to `true`
-2. You must be using Redis as your message broker
+2. Cross-server mode must be enabled and a message broker must be available
 3. The server names in `rtp.random_target_servers` must match the `server.yml` & Proxy values!
+
+The explicit form `/rtp <server> <world>` (or `/rtp <world> <server>`) switches the player
+to the destination server first, then generates the random location there. The automatic
+server selection form without a server name still requires Redis.
 </details>
 
 ## Next steps
