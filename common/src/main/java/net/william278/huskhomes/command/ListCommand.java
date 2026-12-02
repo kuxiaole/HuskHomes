@@ -21,9 +21,9 @@ package net.william278.huskhomes.command;
 
 import net.william278.huskhomes.HuskHomes;
 import net.william278.huskhomes.util.PaginatedList;
+import com.google.common.cache.CacheBuilder;
 import org.jetbrains.annotations.NotNull;
 
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -35,7 +35,7 @@ public abstract class ListCommand extends Command {
     protected ListCommand(@NotNull List<String> aliases, @NotNull String usage,
                           @NotNull HuskHomes plugin) {
         super(aliases, usage, plugin);
-        this.cachedLists = new HashMap<>();
+        this.cachedLists = CacheBuilder.newBuilder().maximumSize(1024).<UUID, PaginatedList>build().asMap();
     }
 
     public void invalidateCaches() {

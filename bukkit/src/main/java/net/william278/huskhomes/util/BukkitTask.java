@@ -36,7 +36,7 @@ public interface BukkitTask extends Task {
 
     class Sync extends Task.Sync implements BukkitTask {
 
-        private ScheduledTask task;
+        private volatile ScheduledTask task;
         private final @Nullable OnlineUser user;
 
         protected Sync(@NotNull HuskHomes plugin, @NotNull Runnable runnable,
@@ -47,14 +47,19 @@ public interface BukkitTask extends Task {
 
         @Override
         public void cancel() {
-            if (task != null && !cancelled) {
+            super.cancel();
+            if (task != null) {
                 task.cancel();
             }
-            super.cancel();
+            ((BukkitHuskHomes) getPlugin()).getTasks().remove(this);
         }
 
         @Override
         public void run() {
+            if (((BukkitHuskHomes) getPlugin()).isStopping()) {
+                cancel();
+                return;
+            }
             if (isPluginDisabled()) {
                 runnable.run();
                 return;
@@ -62,14 +67,18 @@ public interface BukkitTask extends Task {
             if (cancelled) {
                 return;
             }
+            final Runnable action = trackedRunnable(this, runnable, false);
 
             // Use entity-specific scheduler if user is not null
             if (user != null) {
                 final AttachedScheduler scheduler = ((BukkitHuskHomes) getPlugin()).getUserSyncScheduler(user);
                 if (delayTicks > 0) {
-                    this.task = scheduler.runDelayed(runnable, null, delayTicks);
+                    this.task = scheduler.runDelayed(action, this::cancel, Math.max(1L, delayTicks));
                 } else {
-                    this.task = scheduler.run(runnable, null);
+                    this.task = scheduler.run(action, this::cancel);
+                }
+                if (cancelled || ((BukkitHuskHomes) getPlugin()).isStopping()) {
+                    cancel();
                 }
                 return;
             }
@@ -77,16 +86,19 @@ public interface BukkitTask extends Task {
             // Or default to the global scheduler
             final RegionalScheduler scheduler = ((BukkitHuskHomes) getPlugin()).getSyncScheduler();
             if (delayTicks > 0) {
-                this.task = scheduler.runDelayed(runnable, delayTicks);
+                this.task = scheduler.runDelayed(action, delayTicks);
             } else {
-                this.task = scheduler.run(runnable);
+                this.task = scheduler.run(action);
+            }
+            if (cancelled || ((BukkitHuskHomes) getPlugin()).isStopping()) {
+                cancel();
             }
         }
     }
 
     class Async extends Task.Async implements BukkitTask {
 
-        private ScheduledTask task;
+        private volatile ScheduledTask task;
 
         protected Async(@NotNull HuskHomes plugin, @NotNull Runnable runnable, long delayTicks) {
             super(plugin, runnable, delayTicks);
@@ -94,14 +106,19 @@ public interface BukkitTask extends Task {
 
         @Override
         public void cancel() {
-            if (task != null && !cancelled) {
+            super.cancel();
+            if (task != null) {
                 task.cancel();
             }
-            super.cancel();
+            ((BukkitHuskHomes) getPlugin()).getTasks().remove(this);
         }
 
         @Override
         public void run() {
+            if (((BukkitHuskHomes) getPlugin()).isStopping()) {
+                cancel();
+                return;
+            }
             if (isPluginDisabled()) {
                 runnable.run();
                 return;
@@ -109,22 +126,26 @@ public interface BukkitTask extends Task {
             if (cancelled) {
                 return;
             }
+            final Runnable action = trackedRunnable(this, runnable, false);
 
             final AsynchronousScheduler scheduler = ((BukkitHuskHomes) getPlugin()).getAsyncScheduler();
             if (delayTicks > 0) {
                 this.task = scheduler.runDelayed(
-                        runnable,
+                        action,
                         Duration.of(delayTicks * 50L, ChronoUnit.MILLIS)
                 );
             } else {
-                this.task = scheduler.run(runnable);
+                this.task = scheduler.run(action);
+            }
+            if (cancelled || ((BukkitHuskHomes) getPlugin()).isStopping()) {
+                cancel();
             }
         }
     }
 
     class Repeating extends Task.Repeating implements BukkitTask {
 
-        private ScheduledTask task;
+        private volatile ScheduledTask task;
         private final @Nullable OnlineUser user;
 
         protected Repeating(@NotNull HuskHomes plugin, @NotNull Runnable runnable,
@@ -135,29 +156,37 @@ public interface BukkitTask extends Task {
 
         @Override
         public void cancel() {
-            if (task != null && !cancelled) {
+            super.cancel();
+            if (task != null) {
                 task.cancel();
             }
-            super.cancel();
+            ((BukkitHuskHomes) getPlugin()).getTasks().remove(this);
         }
 
         @Override
         public void run() {
-            if (isPluginDisabled()) {
+            if (isPluginDisabled() || ((BukkitHuskHomes) getPlugin()).isStopping()) {
                 return;
             }
 
             if (!cancelled) {
+                final Runnable action = trackedRunnable(this, runnable, true);
                 if (user != null) {
                     final AttachedScheduler scheduler = ((BukkitHuskHomes) getPlugin()).getUserSyncScheduler(user);
-                    this.task = scheduler.runAtFixedRate(runnable, null, 1L, repeatingTicks);
+                    this.task = scheduler.runAtFixedRate(action, this::cancel, 1L, Math.max(1L, repeatingTicks));
+                    if (cancelled || ((BukkitHuskHomes) getPlugin()).isStopping()) {
+                        cancel();
+                    }
                     return;
                 }
                 final AsynchronousScheduler scheduler = ((BukkitHuskHomes) getPlugin()).getAsyncScheduler();
                 this.task = scheduler.runAtFixedRate(
-                        runnable, Duration.ZERO,
-                        Duration.of(repeatingTicks * 50L, ChronoUnit.MILLIS)
+                        action, Duration.ZERO,
+                        Duration.of(Math.max(1L, repeatingTicks) * 50L, ChronoUnit.MILLIS)
                 );
+                if (cancelled || ((BukkitHuskHomes) getPlugin()).isStopping()) {
+                    cancel();
+                }
             }
         }
     }
@@ -165,6 +194,28 @@ public interface BukkitTask extends Task {
     // Returns if the Bukkit HuskHomes plugin is disabled
     default boolean isPluginDisabled() {
         return !((BukkitHuskHomes) getPlugin()).isEnabled();
+    }
+
+    default Runnable trackedRunnable(@NotNull Task.Base task, @NotNull Runnable runnable, boolean repeating) {
+        final BukkitHuskHomes plugin = (BukkitHuskHomes) getPlugin();
+        plugin.getTasks().add(task);
+        if (plugin.isStopping()) {
+            task.cancel();
+        }
+        return () -> {
+            try {
+                if (!plugin.isStopping() && plugin.getTasks().contains(task)) {
+                    runnable.run();
+                }
+            } catch (RuntimeException | Error error) {
+                task.cancel();
+                throw error;
+            } finally {
+                if (!repeating || plugin.isStopping()) {
+                    plugin.getTasks().remove(task);
+                }
+            }
+        };
     }
 
     interface Supplier extends Task.Supplier {
@@ -190,7 +241,12 @@ public interface BukkitTask extends Task {
 
         @Override
         default void cancelTasks() {
-            ((BukkitHuskHomes) getPlugin()).getScheduler().cancelGlobalTasks();
+            final BukkitHuskHomes plugin = (BukkitHuskHomes) getPlugin();
+            plugin.getTasks().forEach(Task.Base::cancel);
+            plugin.getTasks().clear();
+            if (plugin.getMorePaperLib() != null) {
+                plugin.getScheduler().cancelGlobalTasks();
+            }
         }
 
     }

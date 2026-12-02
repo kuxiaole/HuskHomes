@@ -30,7 +30,7 @@ import java.util.concurrent.CompletableFuture;
 /**
  * Represents an engine for generating random position targets.
  */
-public abstract class RandomTeleportEngine {
+public abstract class RandomTeleportEngine implements AutoCloseable {
 
     protected final HuskHomes plugin;
     public final String name;
@@ -45,6 +45,15 @@ public abstract class RandomTeleportEngine {
     protected RandomTeleportEngine(@NotNull HuskHomes plugin, @NotNull String name) {
         this.plugin = plugin;
         this.name = name;
+    }
+
+    /** Start background work after this engine has been installed. */
+    public void start() {
+    }
+
+    /** Release background work when replaced, reloaded, or disabled. */
+    @Override
+    public void close() {
     }
 
     @NotNull

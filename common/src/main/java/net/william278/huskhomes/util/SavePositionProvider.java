@@ -38,6 +38,18 @@ public interface SavePositionProvider {
      */
     CompletableFuture<Optional<Location>> findSafeGroundLocation(@NotNull Location location);
 
+    /** Find safe terrain, then validate the resolved landing point against destination protections. */
+    default CompletableFuture<Optional<Location>> findSafeRtpLocation(@NotNull Location location) {
+        return findSafeGroundLocation(location).thenCompose(result -> result
+                .map(target -> isRtpLocationAllowed(target).thenApply(allowed -> allowed ? result : Optional.<Location>empty()))
+                .orElseGet(() -> CompletableFuture.completedFuture(Optional.empty())));
+    }
+
+    /** Check protections on this server only; platforms without claim integrations allow the point. */
+    default CompletableFuture<Boolean> isRtpLocationAllowed(@NotNull Location location) {
+        return CompletableFuture.completedFuture(true);
+    }
+
     /**
      * Returns if the block, by provided identifier, is unsafe to stand on.
      *

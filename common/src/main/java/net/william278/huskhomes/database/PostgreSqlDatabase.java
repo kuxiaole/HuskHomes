@@ -55,6 +55,11 @@ public class PostgreSqlDatabase extends Database {
         return dataSource.getConnection();
     }
 
+    @Override
+    protected <T> T withMenuConnection(SqlOperation<T> operation) throws SQLException {
+        try (Connection connection = getConnection()) { return operation.run(connection); }
+    }
+
     private void setConnection() {
         // Initialize the Hikari pooled connection
         final DatabaseSettings databaseSettings = plugin.getSettings().getDatabase();

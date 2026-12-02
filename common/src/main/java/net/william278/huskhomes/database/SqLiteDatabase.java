@@ -102,6 +102,14 @@ public class SqLiteDatabase extends Database {
         }
     }
 
+    @Override
+    protected <T> T withMenuConnection(SqlOperation<T> operation) throws SQLException {
+        // A late menu task must never reopen the persistent connection after shutdown.
+        final Connection current = connection;
+        if (current == null || current.isClosed()) throw new SQLException("Database is closed");
+        return operation.run(current);
+    }
+
     @SuppressWarnings("SqlSourceToSinkFlow")
     @Override
     protected void executeScript(@NotNull Connection connection, @NotNull String name) throws SQLException {

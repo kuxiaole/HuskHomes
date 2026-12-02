@@ -163,6 +163,7 @@ public class HuskHomesCommand extends Command implements UserListTabCompletable 
                 try {
                     plugin.unloadHooks(PluginHook.Register.ON_ENABLE, PluginHook.Register.AFTER_LOAD);
                     plugin.loadConfigs();
+                    plugin.reloadRandomTeleportEngine();
                     plugin.loadHooks(PluginHook.Register.ON_ENABLE, PluginHook.Register.AFTER_LOAD);
                     plugin.registerHooks(PluginHook.Register.ON_ENABLE, PluginHook.Register.AFTER_LOAD);
                     plugin.getLocales().getLocale("reload_complete").ifPresent(executor::sendMessage);

@@ -140,8 +140,17 @@ public class FabricHuskHomes implements DedicatedServerModInitializer, HuskHomes
     private Manager manager;
     @Setter
     private EventListener eventListener;
-    @Setter
-    private RandomTeleportEngine randomTeleportEngine;
+    private volatile RandomTeleportEngine randomTeleportEngine;
+
+    @Override
+    public synchronized void setRandomTeleportEngine(@NotNull RandomTeleportEngine engine) {
+        if (randomTeleportEngine == engine) {
+            return;
+        }
+        closeRandomTeleportEngine();
+        randomTeleportEngine = engine;
+        engine.start();
+    }
     @Setter
     private Spawn serverSpawn;
     @Setter
@@ -291,6 +300,11 @@ public class FabricHuskHomes implements DedicatedServerModInitializer, HuskHomes
         //$$ minecraftServer.getWorlds().forEach(world -> worlds.add(Adapter.adapt(world)));
         //#endif
         return worlds;
+    }
+
+    @Override
+    public boolean isWorldLoaded(@NotNull World world) {
+        return Adapter.adapt(world, minecraftServer) != null;
     }
 
     @Override

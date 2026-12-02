@@ -113,7 +113,7 @@ public class BukkitEventListener extends EventListener implements Listener {
             return;
         }
 
-        final Location location = event.getPlayer().getBedSpawnLocation();
+        final Location location = getPlugin().getRespawnLocation(event.getPlayer());
         if (location == null) {
             return;
         }

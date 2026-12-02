@@ -1,0 +1,43 @@
+# --- 权限节点 ---
+# cyuhuskhomes.use   - 允许打开家菜单
+# cyuhuskhomes.admin - 允许重载配置
+
+# 本服在家园菜单里的显示别名；每个子服单独填写，自动写入共享数据库。
+# 不影响 server.yml 的内部服务器 ID 和跨服传送路由。留空显示“未命名服务器”。
+server-alias: ""
+
+# 聊天输入
+input:
+  # 输入超时时间 (秒)
+  timeout-seconds: 30
+  # 取消输入的关键词
+  cancel-word: "cancel"
+  # 家名称最大长度
+  max-name-length: 32
+  # 描述最大长度
+  max-description-length: 80
+  max-search-length: 64
+
+# HuskHomes 指令
+# 默认按 HuskHomes 4.10 指令写法执行
+commands:
+  set-home: "huskhomes:sethome {name}"
+  teleport-home: "huskhomes:home {name}"
+  rename-home: "huskhomes:edithome {name} rename {value}"
+  description-home: "huskhomes:edithome {name} description {value}"
+  relocate-home: "huskhomes:edithome {name} relocate"
+  make-public-home: "huskhomes:edithome {name} privacy public"
+  make-private-home: "huskhomes:edithome {name} privacy private"
+  delete-home: "huskhomes:delhome {name}"
+
+# 新家默认名称
+new-home:
+  name-prefix: "home"
+
+# PlaceholderAPI 变量
+placeholders:
+  # 变量缓存时间 (秒)
+  cache-seconds: 30
+  loading: "读取中"
+  ready: "已读取"
+  none: "无"

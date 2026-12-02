@@ -104,12 +104,14 @@ public abstract class EventListener {
      * @param online the leaving {@link OnlineUser}
      */
     protected final void handlePlayerLeave(@NotNull OnlineUser online) {
+        final Position offlinePosition = online.getPosition();
         plugin.getOnlineUserMap().remove(online.getUuid());
         online.removeInvulnerabilityIfPermitted();
 
         plugin.runAsync(() -> {
             // Set offline position
-            plugin.getDatabase().setOfflinePosition(online, online.getPosition());
+            plugin.getDatabase().setOfflinePosition(online, offlinePosition);
+            plugin.getSavedUsers().removeIf(saved -> saved.getUser().equals(online));
 
             // Remove this user's home cache
             plugin.getManager().homes().removeUserHomes(online);

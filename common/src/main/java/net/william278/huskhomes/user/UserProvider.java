@@ -61,11 +61,12 @@ public interface UserProvider {
     }
 
     default void setUserList(@NotNull String server, @NotNull List<User> players) {
-        getGlobalUserList().values().forEach(list -> {
-            list.removeAll(players);
-            list.removeAll(getOnlineUsers());
-        });
-        getGlobalUserList().put(server, players);
+        final Set<UUID> replaced = new HashSet<>();
+        players.forEach(user -> replaced.add(user.getUuid()));
+        getOnlineUsers().forEach(user -> replaced.add(user.getUuid()));
+        getGlobalUserList().replaceAll((name, list) -> list.stream()
+                .filter(user -> !replaced.contains(user.getUuid())).toList());
+        getGlobalUserList().put(server, List.copyOf(players));
     }
 
     default boolean isUserOnlineGlobally(@NotNull String playerName) {

@@ -1,0 +1,329 @@
+# Previous built-in defaults, used only for non-destructive style upgrades.
+homes:
+  # 支持的动作:
+  # - "[close]" : 关闭当前菜单
+  # - "[next_page]" / "[prev_page]" : 翻到上一页/下一页
+  # - "[set_home]" : 在脚下设置一个新家
+  # - "[sound] <音效名> <音量> <音调>" : 播放原声音效
+  #
+  # layout 中的 * 会自动填充玩家的家
+  
+  title: "&8HuskHomes | 我的家 ({page}/{total})"
+  rows: 6
+  layout:
+    - "#########"
+    - "#*******#"
+    - "#*******#"
+    - "#*******#"
+    - "#*******#"
+    - "P#Q#SC#FN"
+  items:
+    "Q":
+      material: OAK_SIGN
+      name: "&b搜索家园"
+      lore:
+        - "&7当前关键词 - &f{search}"
+        - "&7左键输入关键词，右键清除搜索"
+      actions: ["[search_homes]"]
+    "F":
+      material: COMPASS
+      name: "&b筛选服务器"
+      lore:
+        - "&7当前服务器 - &f{server_filter}"
+        - "&7左键选择服务器，右键显示全部"
+      actions: ["[filter_server]"]
+    "C":
+      material: BUCKET
+      name: "&e清除搜索和筛选"
+      lore:
+        - "&7符合条件的家园 - &f{count}"
+      actions: ["[clear_filters]"]
+    "#":
+      material: LIGHT_BLUE_STAINED_GLASS_PANE
+      name: "&r"
+    "P":
+      material: BLUE_STAINED_GLASS_PANE
+      name: "&e&l⬅ 上一页"
+      actions:
+        - "[prev_page]"
+        - "[sound] UI_BUTTON_CLICK 1.0 1.0"
+    "N":
+      material: BLUE_STAINED_GLASS_PANE
+      name: "&e&l下一页 ➡"
+      actions:
+        - "[next_page]"
+        - "[sound] UI_BUTTON_CLICK 1.0 1.0"
+    "S":
+      material: CYAN_BED
+      name: "&b&l设置新家"
+      lore:
+        - "&7在当前位置设置一个新的家"
+        - "&7已有家数 - &f%cyuhuskhomes_home_count%"
+        - "&8点击后使用 HuskHomes 默认限制"
+      actions:
+        - "[set_home]"
+        - "[sound] ENTITY_EXPERIENCE_ORB_PICKUP 1.0 1.2"
+  home-item:
+    material: LIGHT_BLUE_BED
+    name: "&b{home_name}"
+    lore:
+      - "&7服务器 - &f{server}"
+      - "&7世界 - &f{world}"
+      - "&7坐标 - &f{x}, {y}, {z}"
+      - "&7描述 - &f{description}"
+      - "&7状态 - &f{privacy}"
+      - ""
+      - "&b左键 &7传送到这个家"
+      - "&b右键 &7打开设置"
+home-detail:
+  # 家详情菜单
+  # 支持动作:
+  # - "[back]" : 返回家列表
+  # - "[teleport_home]" : 传送到这个家
+  # - "[rename_home]" : 修改家名称
+  # - "[description_home]" : 修改家描述
+  # - "[relocate_home]" : 把位置改到脚下
+  # - "[make_public]" : 设置为公共家
+  # - "[make_private]" : 设置为私有家
+  # - "[delete_home]" : 删除这个家，需要聊天确认
+  
+  title: "&8HuskHomes | {home_name}"
+  rows: 4
+  layout:
+    - "#########"
+    - "#TDRLUB##"
+    - "####E#I##"
+    - "####X####"
+  items:
+    "I":
+      material: ITEM_FRAME
+      name: "&b家园图标"
+      lore:
+        - "&7左键使用主手物品作为图标"
+        - "&7右键恢复默认图标"
+        - "&7手中物品不会被消耗"
+      actions: ["[home_icon]"]
+    "#":
+      material: LIGHT_BLUE_STAINED_GLASS_PANE
+      name: "&r"
+    "T":
+      material: ENDER_PEARL
+      name: "&b传送到家"
+      lore:
+        - "&7回到 &f{home_name}"
+      actions:
+        - "[teleport_home]"
+        - "[sound] ENTITY_ENDERMAN_TELEPORT 1.0 1.0"
+    "D":
+      material: WRITABLE_BOOK
+      name: "&b修改描述"
+      lore:
+        - "&7当前描述 - &f{description}"
+        - "&8点击后在聊天栏输入"
+      actions:
+        - "[description_home]"
+    "R":
+      material: NAME_TAG
+      name: "&b重命名"
+      lore:
+        - "&7当前名称 - &f{home_name}"
+        - "&8点击后在聊天栏输入"
+      actions:
+        - "[rename_home]"
+    "L":
+      material: COMPASS
+      name: "&b改到脚下"
+      lore:
+        - "&7把这个家的位置改成当前位置"
+      actions:
+        - "[relocate_home]"
+    "U":
+      material: LIME_DYE
+      name: "&b设为公共家"
+      lore:
+        - "&7让其他玩家可以访问"
+      actions:
+        - "[make_public]"
+    "B":
+      material: GRAY_DYE
+      name: "&b设为私有家"
+      lore:
+        - "&7只保留自己可用"
+      actions:
+        - "[make_private]"
+    "E":
+      material: RED_DYE
+      name: "&c删除这个家"
+      lore:
+        - "&7删除 &f{home_name}"
+        - "&8点击后需要在聊天栏输入家名确认"
+      actions:
+        - "[delete_home]"
+        - "[sound] BLOCK_NOTE_BLOCK_BASS 1.0 0.8"
+    "X":
+      material: RED_STAINED_GLASS_PANE
+      name: "&c返回"
+      actions:
+        - "[back]"
+        - "[sound] UI_BUTTON_CLICK 1.0 1.0"
+teleports:
+  menu:
+    title: "&0传送请求菜单 &8({page}/{pages})"
+    size: 54
+    player-slots: 45
+    show-self: false
+    close-after-request: true
+    tpa-command: "huskhomes:tpa {player}"
+    skin-fetch-timeout-millis: 1500
+    skin-cache-minutes: 15
+    skin-threads: 2
+    # HuskHomes 开启跨服模式后，菜单会自动读取全局在线玩家列表。
+    # 玩家物品支持变量: {player}、{server}
+  
+  items:
+    player:
+      name: "&a{player}"
+      lore:
+        - "&7点击发送传送请求"
+        - "&8服务器: &f{server}"
+        - "&8由 HuskHomes 处理请求"
+    previous:
+      material: ARROW
+      name: "&e上一页"
+      lore:
+        - "&7当前: &f{page}&7/&f{pages}"
+    next:
+      material: ARROW
+      name: "&e下一页"
+      lore:
+        - "&7当前: &f{page}&7/&f{pages}"
+    refresh:
+      material: CLOCK
+      name: "&b刷新"
+    close:
+      material: BARRIER
+      name: "&c关闭"
+    info:
+      material: PAPER
+      name: "&f在线玩家: &a{count}"
+      lore:
+        - "&7第 &f{page}&7/&f{pages} &7页"
+    empty:
+      material: GRAY_DYE
+      name: "&7暂无可传送玩家"
+    filler:
+      material: BLACK_STAINED_GLASS_PANE
+      name: " "
+  
+  # HuskHomes 官方 Warp 菜单。只读取地标并执行传送，不提供创建、删除或编辑功能。
+  warp-menu:
+    title: "&0地标传送菜单 &8({page}/{pages})"
+    size: 54
+    warp-slots: 45
+    close-after-teleport: true
+    warp-command: "huskhomes:warp {warp}"
+    load-timeout-millis: 5000
+    no-description: "暂无描述"
+  
+    items:
+      # 所有未单独配置的地标都会使用这个图标与描述样式。
+      # 可用变量: {warp}、{description}
+      warp:
+        material: ENDER_PEARL
+        name: "&a{warp}"
+        lore:
+          - "&7{description}"
+          - ""
+          - "&e点击传送"
+      previous:
+        material: ARROW
+        name: "&e上一页"
+        lore:
+          - "&7当前: &f{page}&7/&f{pages}"
+      next:
+        material: ARROW
+        name: "&e下一页"
+        lore:
+          - "&7当前: &f{page}&7/&f{pages}"
+      refresh:
+        material: CLOCK
+        name: "&b刷新地标"
+      close:
+        material: BARRIER
+        name: "&c关闭"
+      info:
+        material: MAP
+        name: "&f地标数量: &a{count}"
+        lore:
+          - "&7第 &f{page}&7/&f{pages} &7页"
+      empty:
+        material: GRAY_DYE
+        name: "&7暂无可用地标"
+      filler:
+        material: BLACK_STAINED_GLASS_PANE
+        name: " "
+  
+    # 按 HuskHomes 中的地标名称单独覆盖图标、显示名和描述。
+    # 未填写的字段会继承上方 items.warp 的默认值；名称需与 Warp 名称完全一致。
+    warps: {}
+    # warps:
+    #   spawn:
+    #     material: GRASS_BLOCK
+    #     name: "&a服务器主城"
+    #     lore:
+    #       - "&7返回服务器主城"
+    #       - ""
+    #       - "&e点击传送"
+  
+  messages:
+    prefix: "&8[&a传送菜单&8] "
+    only-player: "&c只有玩家可以使用这个命令。"
+    no-permission: "&c你没有权限。"
+    reloaded: "&a配置已重载。"
+    huskhomes-missing: "&c未检测到 HuskHomes，无法发送传送请求。"
+    request-sent: "&a已向 &f{player} &a发送传送请求。"
+    opening: "&7正在加载传送请求菜单..."
+    warp-opening: "&7正在加载地标菜单..."
+    warp-load-failed: "&c地标加载失败，请稍后重试。"
+    warp-command-failed: "&c无法执行 HuskHomes 地标传送命令。"
+messages:
+  prefix: "&f[&bHuskHomes&f] "
+  no-permission: "&c你没有权限这样做"
+  player-only: "&c只有玩家可以使用这个命令"
+  reload-success: "&b配置已重载"
+  homes-loading: "&7正在读取你的家"
+  homes-empty: "&7你还没有设置家"
+  home-not-found: "&c找不到这个家"
+  input-cancelled: "&7已取消输入"
+  input-timeout: "&7输入已超时"
+  input-rename: "&b请输入新的家名称，输入 &fcancel &b取消"
+  input-description: "&b请输入新的描述，输入 &fcancel &b取消"
+  input-delete: "&c确认删除 &f{home}&c？请在聊天栏输入这个家名，输入 &fcancel &c取消"
+  input-empty: "&7输入不能为空"
+  input-too-long: "&7输入太长了，请控制在 &f{max} &7个字符内"
+  rename-done: "&b已提交重命名"
+  description-done: "&b已提交描述修改"
+  set-home-done: "&b已提交设置家"
+  relocate-done: "&b已提交位置修改"
+  public-done: "&b已提交公共家设置"
+  private-done: "&b已提交私有家设置"
+  delete-done: "&c已提交删除家"
+  delete-cancelled: "&7家名不匹配，已取消删除"
+  page-first: "&7已经是第一页"
+  page-last: "&7已经是最后一页"
+  action-failed: "&c操作失败，请稍后再试"
+  input-search: "&b请输入家名关键词，输入 &fcancel &b取消"
+  search-none: "无"
+  homes-no-match: "&7没有符合条件的家园"
+  servers-title: "&8选择服务器 ({page}/{pages})"
+  servers-all: "全部服务器"
+  server-unnamed: "未命名服务器"
+  server-home-count: "&7家园数量 - &f{count}"
+  menu-back: "&c返回家园列表"
+  previous-page: "&e上一页"
+  next-page: "&e下一页"
+  icon-empty-hand: "&c请先把要用作图标的物品拿在主手"
+  icon-too-large: "&c这个物品的数据太大，请换一个物品作为图标"
+  icon-saved: "&b家园图标已保存"
+  icon-reset: "&b已恢复默认图标"
+  icon-unchanged: "&7图标未改变，家园可能已被删除或已经使用默认图标"

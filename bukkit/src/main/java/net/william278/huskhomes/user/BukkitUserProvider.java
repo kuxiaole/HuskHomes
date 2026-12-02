@@ -39,13 +39,9 @@ public interface BukkitUserProvider extends UserProvider {
         if (player == null) {
             throw new IllegalArgumentException("Player is not online");
         }
-        BukkitUser user = (BukkitUser) getOnlineUserMap().get(player.getUniqueId());
-        if (user == null || !user.getPlayer().isOnline()) {
-            user = BukkitUser.adapt(player, getPlugin());
-            getOnlineUserMap().put(player.getUniqueId(), user);
-            return user;
-        }
-        return user;
+        return (BukkitUser) getOnlineUserMap().compute(player.getUniqueId(), (uuid, user) ->
+                user instanceof BukkitUser bukkitUser && bukkitUser.getPlayer() == player
+                        ? user : BukkitUser.adapt(player, getPlugin()));
     }
 
     @NotNull

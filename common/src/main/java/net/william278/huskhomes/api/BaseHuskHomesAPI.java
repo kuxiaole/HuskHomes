@@ -879,6 +879,7 @@ public class BaseHuskHomesAPI {
 
                     Teleport.builder(plugin)
                             .teleporter(user)
+                            .type(Teleport.Type.RANDOM_TELEPORT)
                             .target(position.get())
                             .buildAndComplete(timedTeleport);
                 }).exceptionally(e -> {

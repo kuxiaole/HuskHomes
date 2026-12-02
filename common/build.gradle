@@ -37,6 +37,8 @@ dependencies {
     testImplementation 'com.github.plan-player-analytics:Plan:5.6.2883'
     testImplementation 'com.github.yuriy-g:simple-java-plot:5c502c2e98'
     testImplementation 'com.google.guava:guava:33.5.0-jre'
+    testRuntimeOnly 'net.kyori:adventure-platform-api:4.4.1'
+    testRuntimeOnly 'net.william278.toilet:toilet-common:1.1.2'
 
     annotationProcessor 'org.projectlombok:lombok:1.18.42'
 }

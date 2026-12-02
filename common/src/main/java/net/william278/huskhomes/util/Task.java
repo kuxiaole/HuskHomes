@@ -32,7 +32,7 @@ public interface Task extends Runnable {
 
         protected final HuskHomes plugin;
         protected final Runnable runnable;
-        protected boolean cancelled = false;
+        protected volatile boolean cancelled = false;
 
         protected Base(@NotNull HuskHomes plugin, @NotNull Runnable runnable) {
             this.plugin = plugin;

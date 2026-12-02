@@ -1,0 +1,144 @@
+style-version: 4
+menu:
+  title: "&8玩家传送 ({page}/{pages})"
+  size: 54
+  player-slots: 28
+  content-border: true
+  show-self: false
+  close-after-request: true
+  tpa-command: "huskhomes:tpa {player}"
+  skin-fetch-timeout-millis: 1500
+  skin-cache-minutes: 15
+  skin-threads: 2
+  # 跨服开启时读取全局在线玩家；支持 {player}、{server}。
+items:
+  search:
+    material: SPYGLASS
+    name: "&b搜索玩家"
+    lore: ["&7关键词 &f{search}", "&7状态 {search_state}", "", "&b左键 &f输入玩家名片段", "&7右键 &f清除搜索"]
+  clear-search:
+    material: BRUSH
+    name: "&e清除搜索"
+    lore: ["&7关键词 &f{search}", "", "&e点击 &f显示全部在线玩家"]
+  no-match:
+    material: GRAY_DYE
+    name: "&7没有匹配的玩家"
+    lore: ["&7关键词 &f{search}", "&7可更换关键词或清除搜索"]
+  player:
+    material: PLAYER_HEAD
+    name: "&b{player}"
+    lore: ["&7服务器 &f{server}", "", "&b点击 &f发送传送请求"]
+  previous:
+    material: BLUE_STAINED_GLASS_PANE
+    name: "&e&l⬅ 上一页"
+    lore: ["&7第 &f{page} &7/ &f{pages} &7页"]
+  next:
+    material: BLUE_STAINED_GLASS_PANE
+    name: "&e&l下一页 ➡"
+    lore: ["&7第 &f{page} &7/ &f{pages} &7页"]
+  refresh:
+    material: CLOCK
+    name: "&b刷新列表"
+  close:
+    material: RED_STAINED_GLASS_PANE
+    name: "&c关闭"
+  info:
+    material: COMPASS
+    name: "&b在线玩家"
+    lore: ["&7可发送请求 &f{total_players} &7人", "&7当前匹配 &f{count} &7人", "&7关键词 &f{search}", "&7第 &f{page} &7/ &f{pages} &7页"]
+  empty:
+    material: GRAY_DYE
+    name: "&7暂无可传送玩家"
+  filler:
+    material: LIGHT_BLUE_STAINED_GLASS_PANE
+    name: "&r"
+
+# 地标列表，只执行传送；不提供地标创建、删除或编辑。
+warp-menu:
+  title: "&8地标传送 ({page}/{pages})"
+  size: 54
+  warp-slots: 28
+  content-border: true
+  close-after-teleport: true
+  warp-command: "huskhomes:warp {warp}"
+  load-timeout-millis: 5000
+  no-description: "暂无描述"
+  items:
+    warp:
+      material: ENDER_PEARL
+      name: "&b{warp}"
+      lore: ["&7{description}", "", "&b点击 &f传送"]
+    previous:
+      material: BLUE_STAINED_GLASS_PANE
+      name: "&e&l⬅ 上一页"
+      lore: ["&7第 &f{page} &7/ &f{pages} &7页"]
+    next:
+      material: BLUE_STAINED_GLASS_PANE
+      name: "&e&l下一页 ➡"
+      lore: ["&7第 &f{page} &7/ &f{pages} &7页"]
+    refresh:
+      material: CLOCK
+      name: "&b刷新列表"
+    close:
+      material: RED_STAINED_GLASS_PANE
+      name: "&c关闭"
+    info:
+      material: MAP
+      name: "&b地标总览"
+      lore: ["&7可用地标 &f{count}", "&7第 &f{page} &7/ &f{pages} &7页"]
+    empty:
+      material: GRAY_DYE
+      name: "&7暂无可用地标"
+    filler:
+      material: LIGHT_BLUE_STAINED_GLASS_PANE
+      name: "&r"
+  # 以地标名称为键单独覆盖图标、名称和描述。
+  warps: {}
+
+# 家园服务器选择页。显示别名，内部服务器 ID 不会作为标签显示。
+server-menu:
+  size: 54
+  slots: 28
+  content-border: true
+  items:
+    server:
+      material: ENDER_CHEST
+      name: "&b{server}"
+      lore: ["&7家园数量 &f{count}", "", "&b点击 &f筛选此服务器"]
+    selected-server:
+      material: BEACON
+      name: "&b{server}"
+      lore: ["&7家园数量 &f{count}", "", "&a当前筛选的服务器"]
+    all:
+      material: ENDER_EYE
+      name: "&b全部服务器"
+      lore: ["&7保留当前家名搜索", "", "&b点击 &f显示全部服务器"]
+    selected-all:
+      material: EMERALD
+      name: "&a全部服务器"
+      lore: ["&a当前显示全部服务器"]
+    info:
+      material: COMPASS
+      name: "&b服务器总览"
+      lore: ["&7服务器 &f{count}", "&7家园 &f{total_homes}", "&7当前范围 &f{server_filter}"]
+    back:
+      material: RED_STAINED_GLASS_PANE
+      name: "&f返回家园列表"
+    empty:
+      material: GRAY_DYE
+      name: "&7暂无家园服务器"
+    filler:
+      material: LIGHT_BLUE_STAINED_GLASS_PANE
+      name: "&r"
+
+messages:
+  prefix: "&8[&b传送&8] &r"
+  only-player: "&c只有玩家可以使用这个命令。"
+  no-permission: "&c你没有权限。"
+  reloaded: "&a配置已重载。"
+  huskhomes-missing: "&c传送服务暂不可用。"
+  request-sent: "&a已向 &f{player} &a发送传送请求。"
+  opening: "&7正在加载玩家传送列表..."
+  warp-opening: "&7正在加载地标列表..."
+  warp-load-failed: "&c地标加载失败，请稍后重试。"
+  warp-command-failed: "&c无法执行地标传送命令。"

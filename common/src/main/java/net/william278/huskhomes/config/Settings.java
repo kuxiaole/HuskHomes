@@ -338,6 +338,27 @@ public final class Settings {
     @NoArgsConstructor
     public static class RtpSettings {
 
+        @Comment("Avoid all Dominion claims on the destination server (Bukkit/Paper). Requires Dominion there.")
+        private boolean avoidDominion = true;
+
+        @Comment("Pre-generate safe candidates on each destination server, including for cross-server RTP.")
+        private QueueSettings queue = new QueueSettings();
+
+        @Getter
+        @Configuration
+        @NoArgsConstructor
+        public static class QueueSettings {
+            private boolean enabled = true;
+            @Comment("Maximum cached candidates per loaded, RTP-enabled world (1-256).")
+            private int size = 32;
+            @Comment("Ticks between background refill passes (1-1200). One candidate per available worker per pass.")
+            private int refillIntervalTicks = 20;
+            @Comment("Maximum concurrent background candidate searches per server (1-8).")
+            private int maxConcurrentGenerations = 1;
+            @Comment("Discard unused candidates after this many seconds (1-86400). Always recheck safety before use.")
+            private int maxAgeSeconds = 300;
+        }
+
         @Comment({"Radial region around the /spawn position where players CAN be randomly teleported.",
                 "If no /spawn has been set, (0, 0) will be used instead."})
         private RtpRadius region = new RtpRadius();
@@ -391,10 +412,15 @@ public final class Settings {
         @Comment("Whether or not RTP should perform cross-server.")
         private boolean crossServer = false;
 
+        @Comment({"Whether /rtp without a server argument automatically selects a server from random_target_servers.",
+                "Requires cross_server above, cross-server mode, and the REDIS broker.",
+                "When false, /rtp and /rtp <world> stay on this server; explicit server arguments still work."})
+        private boolean autoCrossServer = false;
+
         @Comment({"List of servers and worlds available for cross-server /rtp.",
                 "For /rtp <server> <world> or /rtp <world> <server>, the world must be listed for that server.",
                 "Server names must match server.yml and the proxy. The current server may be omitted when using it locally.",
-                "When no server is specified, Redis cross-server RTP may select one of these servers automatically.",
+                "When auto_cross_server is true, Redis RTP without a server argument selects one of these servers.",
                 "Unless specified, the default target world is the world the player is currently standing in."})
         private Map<String, List<String>> randomTargetServers = new HashMap<>(
                 Map.of("server", List.of("world", "world_nether", "world_the_end"))

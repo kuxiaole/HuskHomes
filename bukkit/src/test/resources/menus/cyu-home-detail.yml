@@ -1,0 +1,82 @@
+# 家详情菜单
+# 支持动作:
+# - "[back]" : 返回家列表
+# - "[teleport_home]" : 传送到这个家
+# - "[rename_home]" : 修改家名称
+# - "[description_home]" : 修改家描述
+# - "[relocate_home]" : 把位置改到脚下
+# - "[make_public]" : 设置为公共家
+# - "[make_private]" : 设置为私有家
+# - "[delete_home]" : 删除这个家，需要聊天确认
+
+title: "&8cyuhomes | {home_name}"
+rows: 4
+layout:
+  - "#########"
+  - "#TDRLUB#"
+  - "####E####"
+  - "####X####"
+items:
+  "#":
+    material: LIGHT_BLUE_STAINED_GLASS_PANE
+    name: "&r"
+  "T":
+    material: ENDER_PEARL
+    name: "&b传送到家"
+    lore:
+      - "&7回到 &f{home_name}"
+    actions:
+      - "[teleport_home]"
+      - "[sound] ENTITY_ENDERMAN_TELEPORT 1.0 1.0"
+  "D":
+    material: WRITABLE_BOOK
+    name: "&b修改描述"
+    lore:
+      - "&7当前描述 - &f{description}"
+      - "&8点击后在聊天栏输入"
+    actions:
+      - "[description_home]"
+  "R":
+    material: NAME_TAG
+    name: "&b重命名"
+    lore:
+      - "&7当前名称 - &f{home_name}"
+      - "&8点击后在聊天栏输入"
+    actions:
+      - "[rename_home]"
+  "L":
+    material: COMPASS
+    name: "&b改到脚下"
+    lore:
+      - "&7把这个家的位置改成当前位置"
+    actions:
+      - "[relocate_home]"
+  "U":
+    material: LIME_DYE
+    name: "&b设为公共家"
+    lore:
+      - "&7让其他玩家可以访问"
+    actions:
+      - "[make_public]"
+  "B":
+    material: GRAY_DYE
+    name: "&b设为私有家"
+    lore:
+      - "&7只保留自己可用"
+    actions:
+      - "[make_private]"
+  "E":
+    material: RED_DYE
+    name: "&c删除这个家"
+    lore:
+      - "&7删除 &f{home_name}"
+      - "&8点击后需要在聊天栏输入家名确认"
+    actions:
+      - "[delete_home]"
+      - "[sound] BLOCK_NOTE_BLOCK_BASS 1.0 0.8"
+  "X":
+    material: RED_STAINED_GLASS_PANE
+    name: "&c返回"
+    actions:
+      - "[back]"
+      - "[sound] UI_BUTTON_CLICK 1.0 1.0"

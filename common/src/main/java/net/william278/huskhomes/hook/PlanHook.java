@@ -69,8 +69,10 @@ public class PlanHook extends Hook {
     private void registerDataExtension() {
         try {
             ExtensionService.getInstance().register(new PlanDataExtension(plugin.getDatabase()));
-        } catch (IllegalStateException | IllegalArgumentException e) {
+        } catch (IllegalArgumentException e) {
             plugin.log(Level.SEVERE, "Failed to register HuskHomes Plan extension", e);
+        } catch (IllegalStateException e) {
+            plugin.log(Level.INFO, "Plan is not ready yet; the HuskHomes extension will be registered when it enables");
         }
     }
 

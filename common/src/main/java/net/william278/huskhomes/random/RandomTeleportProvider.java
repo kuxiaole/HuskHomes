@@ -40,7 +40,20 @@ public interface RandomTeleportProvider {
     void setRandomTeleportEngine(@NotNull RandomTeleportEngine randomTeleportEngine);
 
     default void loadRandomTeleportEngine() {
-        setRandomTeleportEngine(new NormalDistributionEngine(getPlugin()));
+        setRandomTeleportEngine(new QueuedRandomTeleportEngine(getPlugin(), new NormalDistributionEngine(getPlugin())));
+    }
+
+    default void reloadRandomTeleportEngine() {
+        if (getRandomTeleportEngine() instanceof QueuedRandomTeleportEngine
+                || getRandomTeleportEngine() instanceof NormalDistributionEngine) {
+            loadRandomTeleportEngine();
+        }
+    }
+
+    default void closeRandomTeleportEngine() {
+        if (getRandomTeleportEngine() != null) {
+            getRandomTeleportEngine().close();
+        }
     }
 
     @NotNull

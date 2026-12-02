@@ -1,0 +1,102 @@
+style-version: 4
+# 支持的动作:
+# - "[close]" : 关闭当前菜单
+# - "[next_page]" / "[prev_page]" : 翻到上一页/下一页
+# - "[set_home]" : 在脚下设置一个新家
+# - "[sound] <音效名> <音量> <音调>" : 播放原声音效
+#
+# layout 中的 * 会自动填充玩家的家
+
+title: "&8我的家园 ({page}/{total})"
+rows: 6
+layout:
+  - "#########"
+  - "#*******#"
+  - "#*******#"
+  - "#*******#"
+  - "#*******#"
+  - "PQFRSXCAN"
+items:
+  "Q":
+    material: SPYGLASS
+    name: "&b搜索家园"
+    lore:
+      - "&7关键词 &f{search}"
+      - "&7状态 {search_state}"
+      - ""
+      - "&b左键 &f输入关键词"
+      - "&7右键 &f清除搜索"
+    actions: ["[search_homes]"]
+  "F":
+    material: HOPPER
+    name: "&b筛选服务器"
+    lore:
+      - "&7范围 &f{server_filter}"
+      - "&7状态 {filter_state}"
+      - ""
+      - "&b左键 &f选择服务器"
+      - "&7右键 &f显示全部服务器"
+    actions: ["[filter_server]"]
+  "C":
+    material: BRUSH
+    name: "&e清除筛选条件"
+    lore:
+      - "&7关键词 &f{search}"
+      - "&7服务器 &f{server_filter}"
+      - ""
+      - "&e点击 &f恢复全部家园"
+    actions: ["[clear_filters]"]
+  "R":
+    material: CLOCK
+    name: "&b刷新"
+    actions: ["[refresh]"]
+  "A":
+    material: ENDER_CHEST
+    name: "&b家园总览"
+    lore:
+      - "&7全部家园 &f{total_homes}"
+      - "&7当前显示 &f{count}"
+      - ""
+      - "&7服务器 &f{server_filter}"
+      - "&7关键词 &f{search}"
+  "X":
+    material: RED_STAINED_GLASS_PANE
+    name: "&c关闭"
+    actions: ["[close]"]
+  "#":
+    material: LIGHT_BLUE_STAINED_GLASS_PANE
+    name: "&r"
+  "P":
+    material: BLUE_STAINED_GLASS_PANE
+    name: "&e&l⬅ 上一页"
+    actions:
+      - "[prev_page]"
+      - "[sound] UI_BUTTON_CLICK 1.0 1.0"
+  "N":
+    material: BLUE_STAINED_GLASS_PANE
+    name: "&e&l下一页 ➡"
+    actions:
+      - "[next_page]"
+      - "[sound] UI_BUTTON_CLICK 1.0 1.0"
+  "S":
+    material: CYAN_BED
+    name: "&b&l设置新家"
+    lore:
+      - "&7在当前位置设置一个新的家"
+      - "&7已有家数 - &f{total_homes}"
+      - "&8点击后使用服务器家园限制"
+    actions:
+      - "[set_home]"
+      - "[sound] ENTITY_EXPERIENCE_ORB_PICKUP 1.0 1.2"
+home-item:
+  material: LIGHT_BLUE_BED
+  name: "&b{home_name}"
+  lore:
+    - "&7服务器 - &f{server}"
+    - "&7世界 - &f{world}"
+    - "&7坐标 - &f{x}, {y}, {z}"
+    - "&7描述 - &f{description}"
+    - "&7状态 - &f{privacy}"
+    - ""
+    - "&b左键 &7传送到这个家"
+    - "&b右键 &7打开设置"

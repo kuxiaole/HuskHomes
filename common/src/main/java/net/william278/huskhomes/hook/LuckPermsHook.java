@@ -30,6 +30,7 @@ import net.william278.huskhomes.HuskHomes;
 import net.william278.huskhomes.position.World;
 import net.william278.huskhomes.user.OnlineUser;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.Collections;
 import java.util.List;
@@ -41,7 +42,7 @@ import java.util.Locale;
 )
 public class LuckPermsHook extends Hook {
 
-    private LuckPerms api;
+    private volatile LuckPerms api;
 
     public LuckPermsHook(@NotNull HuskHomes plugin) {
         super(plugin);
@@ -49,7 +50,7 @@ public class LuckPermsHook extends Hook {
 
     @Override
     public void load() {
-        this.api = LuckPermsProvider.get();
+        this.api = resolveApi();
     }
 
     @Override
@@ -57,9 +58,24 @@ public class LuckPermsHook extends Hook {
         this.api = null;
     }
 
+    @Nullable
+    private LuckPerms resolveApi() {
+        try {
+            return LuckPermsProvider.get();
+        } catch (IllegalStateException e) {
+            // The provider can become available after this hook loads.
+            return null;
+        }
+    }
+
     @NotNull
     public List<Integer> getNumericalPermissions(@NotNull OnlineUser online, @NotNull String nodePrefix) {
-        final User user = api.getUserManager().getUser(online.getUuid());
+        final LuckPerms luckperms = this.api == null ? resolveApi() : this.api;
+        if (luckperms == null) {
+            return List.of();
+        }
+        this.api = luckperms;
+        final User user = luckperms.getUserManager().getUser(online.getUuid());
         if (user == null) {
             return List.of();
         }

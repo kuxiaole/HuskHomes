@@ -27,8 +27,12 @@ import org.jetbrains.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
+import java.io.IOException;
 import java.lang.reflect.Field;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
 import java.util.Optional;
@@ -37,6 +41,66 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @DisplayName("Settings Tests")
 public class SettingsTests {
+
+    @Test
+    public void testQueueConfigUpgradeAndRoundTrip(@TempDir Path tempDir) throws IOException {
+        final Path path = tempDir.resolve("rtp.yml");
+        Files.writeString(path, "cross_server: true" + System.lineSeparator());
+        final var properties = ConfigProvider.YAML_CONFIGURATION_PROPERTIES.build();
+        final Settings.RtpSettings loaded = YamlConfigurations.update(path, Settings.RtpSettings.class, properties);
+        assertTrue(loaded.getQueue().isEnabled());
+        assertEquals(32, loaded.getQueue().getSize());
+        assertEquals(1, loaded.getQueue().getMaxConcurrentGenerations());
+        assertFalse(loaded.isAutoCrossServer());
+        assertTrue(loaded.isAvoidDominion());
+        setField(loaded, "avoidDominion", false);
+        setField(loaded.getQueue(), "size", 16);
+        setField(loaded.getQueue(), "enabled", false);
+        YamlConfigurations.save(path, Settings.RtpSettings.class, loaded, properties);
+        final var roundTrip = YamlConfigurations.load(path, Settings.RtpSettings.class, properties);
+        assertEquals(16, roundTrip.getQueue().getSize());
+        assertFalse(roundTrip.getQueue().isEnabled());
+        assertFalse(roundTrip.isAvoidDominion());
+    }
+
+    @Test
+    @DisplayName("Automatic Cross-Server RTP Is Disabled By Default")
+    public void testAutomaticCrossServerRtpDefault() {
+        assertFalse(new Settings.RtpSettings().isAutoCrossServer());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    @DisplayName("Automatic Cross-Server RTP Setting Round Trips")
+    public void testAutomaticCrossServerRtpSerialization(boolean automatic, @TempDir @NotNull Path tempDir)
+            throws IOException {
+        final Settings.RtpSettings rtp = new Settings.RtpSettings();
+        setField(rtp, "crossServer", true);
+        setField(rtp, "autoCrossServer", automatic);
+        final Path path = tempDir.resolve("rtp.yml");
+        YamlConfigurations.save(path, Settings.RtpSettings.class, rtp, ConfigProvider.YAML_CONFIGURATION_PROPERTIES.build());
+        final Settings.RtpSettings loaded = YamlConfigurations.load(
+                path, Settings.RtpSettings.class, ConfigProvider.YAML_CONFIGURATION_PROPERTIES.build()
+        );
+
+        assertTrue(loaded.isCrossServer());
+        assertEquals(automatic, loaded.isAutoCrossServer());
+        assertTrue(Files.readString(path).contains("auto_cross_server: " + automatic));
+    }
+
+    @Test
+    @DisplayName("Existing RTP Configs Default To Local Server Selection")
+    public void testAutomaticCrossServerRtpConfigUpgrade(@TempDir @NotNull Path tempDir) throws IOException {
+        final Path path = tempDir.resolve("rtp.yml");
+        Files.writeString(path, "cross_server: true\n");
+        final Settings.RtpSettings loaded = YamlConfigurations.update(
+                path, Settings.RtpSettings.class, ConfigProvider.YAML_CONFIGURATION_PROPERTIES.build()
+        );
+
+        assertTrue(loaded.isCrossServer());
+        assertFalse(loaded.isAutoCrossServer());
+        assertTrue(Files.readString(path).contains("auto_cross_server: false"));
+    }
 
     @Test
     @DisplayName("Test Per-World RTP Regions")

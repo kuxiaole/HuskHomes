@@ -43,6 +43,9 @@ import net.william278.huskhomes.hook.Hook;
 import net.william278.huskhomes.listener.BukkitEventListener;
 import net.william278.huskhomes.listener.EventListener;
 import net.william278.huskhomes.manager.Manager;
+import net.william278.huskhomes.menu.BukkitMenuChatListener;
+import net.william278.huskhomes.menu.BukkitMenuManager;
+import net.william278.huskhomes.menu.MenuCommand;
 import net.william278.huskhomes.network.Broker;
 import net.william278.huskhomes.network.PluginMessageBroker;
 import net.william278.huskhomes.position.Location;
@@ -51,13 +54,17 @@ import net.william278.huskhomes.position.World;
 import net.william278.huskhomes.random.RandomTeleportEngine;
 import net.william278.huskhomes.user.*;
 import net.william278.huskhomes.util.BukkitSavePositionProvider;
+import net.william278.huskhomes.util.BukkitPaperCompat;
 import net.william278.huskhomes.util.BukkitTask;
+import net.william278.huskhomes.util.Task;
 import net.william278.huskhomes.util.UnsafeBlocks;
 import net.william278.toilet.BukkitToilet;
 import net.william278.toilet.Toilet;
 import org.bstats.bukkit.Metrics;
 import org.bstats.charts.SimplePie;
 import org.bukkit.Bukkit;
+import org.bukkit.Chunk;
+import org.bukkit.ChunkSnapshot;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.PluginDescriptionFile;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -75,6 +82,7 @@ import space.arim.morepaperlib.scheduling.RegionalScheduler;
 import java.io.File;
 import java.nio.file.Path;
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
 import java.util.logging.Level;
 
 @Getter
@@ -87,28 +95,31 @@ public class BukkitHuskHomes extends JavaPlugin implements HuskHomes, BukkitTask
     private RegionalScheduler regionalScheduler;
     private MorePaperLib morePaperLib;
     private Toilet toilet;
+    private static boolean folia;
+    private volatile boolean stopping;
+    private final Set<Task.Base> tasks = Sets.newConcurrentHashSet();
+    private final Set<CompletableFuture<ChunkSnapshot>> snapshotRequests = Sets.newConcurrentHashSet();
 
-    private final Set<SavedUser> savedUsers = Sets.newHashSet();
+    private final Set<SavedUser> savedUsers = Sets.newConcurrentHashSet();
     private final Set<UUID> currentlyOnWarmup = Sets.newConcurrentHashSet();
     private final Set<UUID> warmupDamagedUsers = Sets.newConcurrentHashSet();
-    private final Map<UUID, OnlineUser> onlineUserMap = Maps.newHashMap();
+    private final Map<UUID, OnlineUser> onlineUserMap = Maps.newConcurrentMap();
     private final Map<String, List<User>> globalUserList = Maps.newConcurrentMap();
     private final List<Command> commands = Lists.newArrayList();
 
     @Setter
-    private Set<Hook> hooks = Sets.newHashSet();
+    private volatile Set<Hook> hooks = Sets.newConcurrentHashSet();
     @Setter
-    private Settings settings;
+    private volatile Settings settings;
     @Setter
-    private Locales locales;
+    private volatile Locales locales;
     @Setter
     private Database database;
     @Setter
     private Manager manager;
     @Setter
     private EventListener eventListener;
-    @Setter
-    private RandomTeleportEngine randomTeleportEngine;
+    private volatile RandomTeleportEngine randomTeleportEngine;
     @Setter
     private Spawn serverSpawn;
     @Setter
@@ -134,8 +145,10 @@ public class BukkitHuskHomes extends JavaPlugin implements HuskHomes, BukkitTask
 
     @Override
     public void onEnable() {
-        this.createAudiences();
+        this.stopping = false;
         this.morePaperLib = new MorePaperLib(this);
+        folia = getScheduler().isUsingFolia();
+        this.createAudiences();
         this.toilet = BukkitToilet.create(getDumpOptions());
         this.enable();
         this.loadCommands();
@@ -150,8 +163,27 @@ public class BukkitHuskHomes extends JavaPlugin implements HuskHomes, BukkitTask
     }
 
     @Override
+    public synchronized void setRandomTeleportEngine(@NotNull RandomTeleportEngine engine) {
+        if (randomTeleportEngine == engine) {
+            return;
+        }
+        closeRandomTeleportEngine();
+        randomTeleportEngine = engine;
+        engine.start();
+    }
+
+    @Override
     public void onDisable() {
+        this.stopping = true;
+        this.cancelTasks();
+        this.snapshotRequests.forEach(future -> future.cancel(false));
+        this.snapshotRequests.clear();
         this.shutdown();
+        this.onlineUserMap.clear();
+        this.savedUsers.clear();
+        this.globalUserList.clear();
+        this.currentlyOnWarmup.clear();
+        this.warmupDamagedUsers.clear();
         if (this.audiences != null) {
             this.audiences.close();
         }
@@ -246,7 +278,75 @@ public class BukkitHuskHomes extends JavaPlugin implements HuskHomes, BukkitTask
 
     @Override
     public void setWorldSpawn(@NotNull Position position) {
-        Objects.requireNonNull(Adapter.adapt(position).getWorld()).setSpawnLocation(Adapter.adapt(position));
+        final org.bukkit.Location location = Adapter.adapt(position);
+        getScheduler().regionSpecificScheduler(location).run(() -> {
+            if (!stopping) {
+                Objects.requireNonNull(location.getWorld()).setSpawnLocation(location);
+            }
+        });
+    }
+
+    public boolean isFolia() {
+        return folia;
+    }
+
+    public boolean isOnPlayerThread(@NotNull Player player) {
+        return Bukkit.isPrimaryThread();
+    }
+
+    @Nullable
+    public org.bukkit.Location getRespawnLocation(@NotNull Player player) {
+        return player.getBedSpawnLocation();
+    }
+
+    public void teleportAsync(@NotNull Player player, @NotNull org.bukkit.Location location) {
+        BukkitPaperCompat.teleportAsync(player, location);
+    }
+
+    @NotNull
+    protected CompletableFuture<Chunk> getChunkAtAsync(@NotNull org.bukkit.Location location) {
+        return BukkitPaperCompat.getChunkAtAsync(this, Objects.requireNonNull(location.getWorld()), location);
+    }
+
+    @NotNull
+    public CompletableFuture<ChunkSnapshot> getChunkSnapshot(@NotNull org.bukkit.Location location) {
+        final CompletableFuture<ChunkSnapshot> future = new CompletableFuture<>();
+        snapshotRequests.add(future);
+        future.whenComplete((snapshot, error) -> snapshotRequests.remove(future));
+        if (stopping) {
+            future.cancel(false);
+            return future;
+        }
+        try {
+            getChunkAtAsync(location).whenComplete((chunk, error) -> {
+                if (error != null) {
+                    future.completeExceptionally(error);
+                    return;
+                }
+                if (stopping || future.isDone()) {
+                    future.cancel(false);
+                    return;
+                }
+                try {
+                    getScheduler().regionSpecificScheduler(location).run(() -> {
+                        try {
+                            if (stopping || future.isDone()) {
+                                future.cancel(false);
+                            } else {
+                                future.complete(chunk.getChunkSnapshot());
+                            }
+                        } catch (Throwable e) {
+                            future.completeExceptionally(e);
+                        }
+                    });
+                } catch (Throwable e) {
+                    future.completeExceptionally(e);
+                }
+            });
+        } catch (Throwable e) {
+            future.completeExceptionally(e);
+        }
+        return future;
     }
 
     @Override
@@ -254,6 +354,20 @@ public class BukkitHuskHomes extends JavaPlugin implements HuskHomes, BukkitTask
         commands.stream().peek(this.commands::add)
                 .map(c -> new BukkitCommand(c, getPlugin()))
                 .forEach(BukkitCommand::register);
+    }
+
+    @Override
+    public void loadCommands() {
+        HuskHomes.super.loadCommands();
+        MenuCommand.register(this);
+    }
+
+    public org.bukkit.event.Listener createMenuChatListener(BukkitMenuManager menus) {
+        return new BukkitMenuChatListener(menus);
+    }
+
+    public net.william278.huskhomes.menu.MenuItemCodec createMenuItemCodec() {
+        return new net.william278.huskhomes.menu.MenuItemCodec();
     }
 
     @Override
@@ -277,6 +391,11 @@ public class BukkitHuskHomes extends JavaPlugin implements HuskHomes, BukkitTask
     @NotNull
     public List<World> getWorlds() {
         return getServer().getWorlds().stream().map(Adapter::adapt).toList();
+    }
+
+    @Override
+    public boolean isWorldLoaded(@NotNull World world) {
+        return Adapter.adapt(world) != null;
     }
 
     @Override

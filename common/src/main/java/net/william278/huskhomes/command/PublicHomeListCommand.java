@@ -49,9 +49,12 @@ public class PublicHomeListCommand extends ListCommand {
     }
 
     public void showPublicHomeList(@NotNull CommandUser executor, @Nullable String nameFilter, int pageNumber) {
-        if (nameFilter == null && executor instanceof OnlineUser user && cachedLists.containsKey(user.getUuid())) {
-            executor.sendMessage(cachedLists.get(user.getUuid()).getNearestValidPage(pageNumber));
-            return;
+        if (nameFilter == null && executor instanceof OnlineUser user) {
+            final PaginatedList cached = cachedLists.get(user.getUuid());
+            if (cached != null) {
+                executor.sendMessage(cached.getNearestValidPage(pageNumber));
+                return;
+            }
         }
 
         final List<Home> homes = nameFilter == null ? plugin.getDatabase().getPublicHomes()

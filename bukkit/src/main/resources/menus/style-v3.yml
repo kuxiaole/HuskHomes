@@ -1,0 +1,380 @@
+# Version 3 defaults for non-destructive menu upgrades.
+homes:
+  style-version: 3
+  # 支持的动作:
+  # - "[close]" : 关闭当前菜单
+  # - "[next_page]" / "[prev_page]" : 翻到上一页/下一页
+  # - "[set_home]" : 在脚下设置一个新家
+  # - "[sound] <音效名> <音量> <音调>" : 播放原声音效
+  #
+  # layout 中的 * 会自动填充玩家的家
+  
+  title: "&8HuskHomes | 我的家 ({page}/{total})"
+  rows: 6
+  layout:
+    - "#########"
+    - "#*******#"
+    - "#*******#"
+    - "#*******#"
+    - "#*******#"
+    - "PQFRSXCAN"
+  items:
+    "Q":
+      material: SPYGLASS
+      name: "&b搜索家园"
+      lore:
+        - "&7关键词 &f{search}"
+        - "&7状态 {search_state}"
+        - ""
+        - "&b左键 &f输入关键词"
+        - "&7右键 &f清除搜索"
+      actions: ["[search_homes]"]
+    "F":
+      material: HOPPER
+      name: "&b筛选服务器"
+      lore:
+        - "&7范围 &f{server_filter}"
+        - "&7状态 {filter_state}"
+        - ""
+        - "&b左键 &f选择服务器"
+        - "&7右键 &f显示全部服务器"
+      actions: ["[filter_server]"]
+    "C":
+      material: BRUSH
+      name: "&e清除筛选条件"
+      lore:
+        - "&7关键词 &f{search}"
+        - "&7服务器 &f{server_filter}"
+        - ""
+        - "&e点击 &f恢复全部家园"
+      actions: ["[clear_filters]"]
+    "R":
+      material: CLOCK
+      name: "&b刷新"
+      actions: ["[refresh]"]
+    "A":
+      material: ENDER_CHEST
+      name: "&b家园总览"
+      lore:
+        - "&7全部家园 &f{total_homes}"
+        - "&7当前显示 &f{count}"
+        - ""
+        - "&7服务器 &f{server_filter}"
+        - "&7关键词 &f{search}"
+    "X":
+      material: RED_STAINED_GLASS_PANE
+      name: "&c关闭"
+      actions: ["[close]"]
+    "#":
+      material: LIGHT_BLUE_STAINED_GLASS_PANE
+      name: "&r"
+    "P":
+      material: BLUE_STAINED_GLASS_PANE
+      name: "&e&l⬅ 上一页"
+      actions:
+        - "[prev_page]"
+        - "[sound] UI_BUTTON_CLICK 1.0 1.0"
+    "N":
+      material: BLUE_STAINED_GLASS_PANE
+      name: "&e&l下一页 ➡"
+      actions:
+        - "[next_page]"
+        - "[sound] UI_BUTTON_CLICK 1.0 1.0"
+    "S":
+      material: CYAN_BED
+      name: "&b&l设置新家"
+      lore:
+        - "&7在当前位置设置一个新的家"
+        - "&7已有家数 - &f%cyuhuskhomes_home_count%"
+        - "&8点击后使用 HuskHomes 默认限制"
+      actions:
+        - "[set_home]"
+        - "[sound] ENTITY_EXPERIENCE_ORB_PICKUP 1.0 1.2"
+  home-item:
+    material: LIGHT_BLUE_BED
+    name: "&b{home_name}"
+    lore:
+      - "&7服务器 - &f{server}"
+      - "&7世界 - &f{world}"
+      - "&7坐标 - &f{x}, {y}, {z}"
+      - "&7描述 - &f{description}"
+      - "&7状态 - &f{privacy}"
+      - ""
+      - "&b左键 &7传送到这个家"
+      - "&b右键 &7打开设置"
+home-detail:
+  style-version: 3
+  # 家详情菜单
+  # 支持动作:
+  # - "[back]" : 返回家列表
+  # - "[teleport_home]" : 传送到这个家
+  # - "[rename_home]" : 修改家名称
+  # - "[description_home]" : 修改家描述
+  # - "[relocate_home]" : 把位置改到脚下
+  # - "[make_public]" : 设置为公共家
+  # - "[make_private]" : 设置为私有家
+  # - "[delete_home]" : 删除这个家，需要聊天确认
+  
+  title: "&8HuskHomes | {home_name}"
+  rows: 4
+  layout:
+    - "#########"
+    - "#TDRLUBI#"
+    - "####E####"
+    - "####X####"
+  items:
+    "I":
+      material: GLOW_ITEM_FRAME
+      name: "&b自定义图标"
+      lore:
+        - "&7家园 &f{home_name}"
+        - "&7图标 &f{icon_state}"
+        - ""
+        - "&b左键 &f使用主手物品"
+        - "&7右键 &f恢复默认图标"
+        - "&8不消耗手中物品"
+      actions: ["[home_icon]"]
+    "#":
+      material: LIGHT_BLUE_STAINED_GLASS_PANE
+      name: "&r"
+    "T":
+      material: ENDER_PEARL
+      name: "&b传送到家"
+      lore:
+        - "&7回到 &f{home_name}"
+      actions:
+        - "[teleport_home]"
+        - "[sound] ENTITY_ENDERMAN_TELEPORT 1.0 1.0"
+    "D":
+      material: WRITABLE_BOOK
+      name: "&b修改描述"
+      lore:
+        - "&7当前描述 - &f{description}"
+        - "&8点击后在聊天栏输入"
+      actions:
+        - "[description_home]"
+    "R":
+      material: NAME_TAG
+      name: "&b重命名"
+      lore:
+        - "&7当前名称 - &f{home_name}"
+        - "&8点击后在聊天栏输入"
+      actions:
+        - "[rename_home]"
+    "L":
+      material: COMPASS
+      name: "&b改到脚下"
+      lore:
+        - "&7把这个家的位置改成当前位置"
+      actions:
+        - "[relocate_home]"
+    "U":
+      material: LIME_DYE
+      name: "&b设为公共家"
+      lore:
+        - "&7让其他玩家可以访问"
+      actions:
+        - "[make_public]"
+    "B":
+      material: GRAY_DYE
+      name: "&b设为私有家"
+      lore:
+        - "&7只保留自己可用"
+      actions:
+        - "[make_private]"
+    "E":
+      material: RED_DYE
+      name: "&c删除这个家"
+      lore:
+        - "&7删除 &f{home_name}"
+        - "&8点击后需要在聊天栏输入家名确认"
+      actions:
+        - "[delete_home]"
+        - "[sound] BLOCK_NOTE_BLOCK_BASS 1.0 0.8"
+    "X":
+      material: RED_STAINED_GLASS_PANE
+      name: "&c返回"
+      actions:
+        - "[back]"
+        - "[sound] UI_BUTTON_CLICK 1.0 1.0"
+teleports:
+  style-version: 3
+  menu:
+    title: "&8HuskHomes | 传送请求 ({page}/{pages})"
+    size: 54
+    player-slots: 28
+    content-border: true
+    show-self: false
+    close-after-request: true
+    tpa-command: "huskhomes:tpa {player}"
+    skin-fetch-timeout-millis: 1500
+    skin-cache-minutes: 15
+    skin-threads: 2
+    # 跨服开启时读取全局在线玩家；支持 {player}、{server}。
+  items:
+    player:
+      material: PLAYER_HEAD
+      name: "&b{player}"
+      lore: ["&7服务器 &f{server}", "", "&b点击 &f发送传送请求"]
+    previous:
+      material: BLUE_STAINED_GLASS_PANE
+      name: "&e&l⬅ 上一页"
+      lore: ["&7第 &f{page} &7/ &f{pages} &7页"]
+    next:
+      material: BLUE_STAINED_GLASS_PANE
+      name: "&e&l下一页 ➡"
+      lore: ["&7第 &f{page} &7/ &f{pages} &7页"]
+    refresh:
+      material: CLOCK
+      name: "&b刷新列表"
+    close:
+      material: RED_STAINED_GLASS_PANE
+      name: "&c关闭"
+    info:
+      material: COMPASS
+      name: "&b在线玩家"
+      lore: ["&7可发送请求 &f{count} &7人", "&7第 &f{page} &7/ &f{pages} &7页"]
+    empty:
+      material: GRAY_DYE
+      name: "&7暂无可传送玩家"
+    filler:
+      material: LIGHT_BLUE_STAINED_GLASS_PANE
+      name: "&r"
+  
+  # 地标列表，只执行传送；不提供地标创建、删除或编辑。
+  warp-menu:
+    title: "&8HuskHomes | 地标传送 ({page}/{pages})"
+    size: 54
+    warp-slots: 28
+    content-border: true
+    close-after-teleport: true
+    warp-command: "huskhomes:warp {warp}"
+    load-timeout-millis: 5000
+    no-description: "暂无描述"
+    items:
+      warp:
+        material: ENDER_PEARL
+        name: "&b{warp}"
+        lore: ["&7{description}", "", "&b点击 &f传送"]
+      previous:
+        material: BLUE_STAINED_GLASS_PANE
+        name: "&e&l⬅ 上一页"
+        lore: ["&7第 &f{page} &7/ &f{pages} &7页"]
+      next:
+        material: BLUE_STAINED_GLASS_PANE
+        name: "&e&l下一页 ➡"
+        lore: ["&7第 &f{page} &7/ &f{pages} &7页"]
+      refresh:
+        material: CLOCK
+        name: "&b刷新列表"
+      close:
+        material: RED_STAINED_GLASS_PANE
+        name: "&c关闭"
+      info:
+        material: MAP
+        name: "&b地标总览"
+        lore: ["&7可用地标 &f{count}", "&7第 &f{page} &7/ &f{pages} &7页"]
+      empty:
+        material: GRAY_DYE
+        name: "&7暂无可用地标"
+      filler:
+        material: LIGHT_BLUE_STAINED_GLASS_PANE
+        name: "&r"
+    # 以地标名称为键单独覆盖图标、名称和描述。
+    warps: {}
+  
+  # 家园服务器选择页。显示别名，内部服务器 ID 不会作为标签显示。
+  server-menu:
+    size: 54
+    slots: 28
+    content-border: true
+    items:
+      server:
+        material: ENDER_CHEST
+        name: "&b{server}"
+        lore: ["&7家园数量 &f{count}", "", "&b点击 &f筛选此服务器"]
+      selected-server:
+        material: BEACON
+        name: "&b{server}"
+        lore: ["&7家园数量 &f{count}", "", "&a当前筛选的服务器"]
+      all:
+        material: ENDER_EYE
+        name: "&b全部服务器"
+        lore: ["&7保留当前家名搜索", "", "&b点击 &f显示全部服务器"]
+      selected-all:
+        material: EMERALD
+        name: "&a全部服务器"
+        lore: ["&a当前显示全部服务器"]
+      info:
+        material: COMPASS
+        name: "&b服务器总览"
+        lore: ["&7服务器 &f{count}", "&7家园 &f{total_homes}", "&7当前范围 &f{server_filter}"]
+      back:
+        material: RED_STAINED_GLASS_PANE
+        name: "&f返回家园列表"
+      empty:
+        material: GRAY_DYE
+        name: "&7暂无家园服务器"
+      filler:
+        material: LIGHT_BLUE_STAINED_GLASS_PANE
+        name: "&r"
+  
+  messages:
+    prefix: "&8[&bHuskHomes&8] &r"
+    only-player: "&c只有玩家可以使用这个命令。"
+    no-permission: "&c你没有权限。"
+    reloaded: "&a配置已重载。"
+    huskhomes-missing: "&c未检测到 HuskHomes，无法发送传送请求。"
+    request-sent: "&a已向 &f{player} &a发送传送请求。"
+    opening: "&7正在加载传送请求列表..."
+    warp-opening: "&7正在加载地标列表..."
+    warp-load-failed: "&c地标加载失败，请稍后重试。"
+    warp-command-failed: "&c无法执行 HuskHomes 地标传送命令。"
+messages:
+  style-version: 3
+  prefix: "&8[&bHuskHomes&8] &r"
+  menu-loading-title: "&8HuskHomes | 加载中"
+  menu-loading: "&b正在加载列表"
+  filter-active: "&a已启用"
+  filter-inactive: "&7未启用"
+  icon-custom: "自定义物品"
+  icon-default: "默认图标"
+  no-permission: "&c你没有权限这样做"
+  player-only: "&c只有玩家可以使用这个命令"
+  reload-success: "&b配置已重载"
+  homes-loading: "&7正在读取你的家"
+  homes-empty: "&7你还没有设置家"
+  home-not-found: "&c找不到这个家"
+  input-cancelled: "&7已取消输入"
+  input-timeout: "&7输入已超时"
+  input-rename: "&b请输入新的家名称，输入 &fcancel &b取消"
+  input-description: "&b请输入新的描述，输入 &fcancel &b取消"
+  input-delete: "&c确认删除 &f{home}&c？请在聊天栏输入这个家名，输入 &fcancel &c取消"
+  input-empty: "&7输入不能为空"
+  input-too-long: "&7输入太长了，请控制在 &f{max} &7个字符内"
+  rename-done: "&b已提交重命名"
+  description-done: "&b已提交描述修改"
+  set-home-done: "&b已提交设置家"
+  relocate-done: "&b已提交位置修改"
+  public-done: "&b已提交公共家设置"
+  private-done: "&b已提交私有家设置"
+  delete-done: "&c已提交删除家"
+  delete-cancelled: "&7家名不匹配，已取消删除"
+  page-first: "&7已经是第一页"
+  page-last: "&7已经是最后一页"
+  action-failed: "&c操作失败，请稍后再试"
+  input-search: "&b请输入家名关键词，输入 &fcancel &b取消"
+  search-none: "无"
+  homes-no-match: "&7没有符合条件的家园"
+  servers-title: "&8HuskHomes | 选择服务器 ({page}/{pages})"
+  servers-all: "全部服务器"
+  server-unnamed: "未命名服务器"
+  server-home-count: "&7家园数量 - &f{count}"
+  menu-back: "&f返回家园列表"
+  previous-page: "&f上一页"
+  next-page: "&f下一页"
+  icon-empty-hand: "&c请先把要用作图标的物品拿在主手"
+  icon-too-large: "&c这个物品的数据太大，请换一个物品作为图标"
+  icon-saved: "&b家园图标已保存"
+  icon-reset: "&b已恢复默认图标"
+  icon-unchanged: "&7图标未改变，家园可能已被删除或已经使用默认图标"

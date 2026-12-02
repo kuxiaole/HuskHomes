@@ -21,7 +21,6 @@ package net.william278.huskhomes.teleport;
 
 import lombok.AllArgsConstructor;
 import lombok.Getter;
-import net.william278.desertwell.util.ThrowingConsumer;
 import net.william278.huskhomes.HuskHomes;
 import net.william278.huskhomes.command.BackCommand;
 import net.william278.huskhomes.config.Settings;
@@ -39,6 +38,8 @@ import org.jetbrains.annotations.Nullable;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Consumer;
+import java.util.logging.Level;
 
 /**
  * Represents the process of a {@link Teleportable} being teleported to a {@link Target}.
@@ -102,11 +103,13 @@ public class Teleport implements Completable {
                     ? Optional.of(executor) : username.findLocally(plugin);
             if (localTarget.isPresent()) {
                 fireEvent((event) -> {
+                    final Position destination = localTarget.get().getPosition();
+                    validateLocalWorld(destination);
                     performTransactions();
                     if (updateLastPosition && canReturnToWorld(teleporter)) {
                         plugin.getDatabase().setLastPosition(teleporter, teleporter.getPosition());
                     }
-                    teleporter.teleportLocally(localTarget.get().getPosition(), async);
+                    teleporter.teleportLocally(destination, async);
                     this.displayTeleportingComplete(teleporter);
                     teleporter.handleInvulnerability();
                 });
@@ -128,23 +131,46 @@ public class Teleport implements Completable {
         }
 
         fireEvent((event) -> {
-            performTransactions();
-            if (updateLastPosition && canReturnToWorld(teleporter)) {
-                plugin.getDatabase().setLastPosition(teleporter, teleporter.getPosition());
-            }
-
             final Position target = (Position) this.target;
-            if (!plugin.getSettings().getCrossServer().isEnabled()
-                    || target.getServer().equals(plugin.getServerName())) {
-                teleporter.teleportLocally(target, async);
-                this.displayTeleportingComplete(teleporter);
-                teleporter.handleInvulnerability();
-                return;
+            final boolean local = !plugin.getSettings().getCrossServer().isEnabled()
+                    || target.getServer().equals(plugin.getServerName());
+            if (type == Type.RANDOM_TELEPORT && local) {
+                // Claims can change during warmup or a proxy transfer. Recheck on the destination
+                // before charging; resume database/economy work away from the target region.
+                plugin.isRtpLocationAllowed(target).whenComplete((allowed, error) -> {
+                    if (error != null || !Boolean.TRUE.equals(allowed)) {
+                        plugin.runSync(() -> plugin.getLocales().getLocale("error_rtp_randomization_timeout")
+                                .ifPresent(teleporter::sendMessage), teleporter);
+                        return;
+                    }
+                    plugin.runAsync(() -> runTeleportCallback(() -> {
+                        if (teleporter.isValid()) {
+                            completePositionTeleport(teleporter, target, true);
+                        }
+                    }));
+                });
+            } else {
+                completePositionTeleport(teleporter, target, local);
             }
-
-            plugin.getDatabase().setCurrentTeleport(teleporter, this);
-            plugin.getBroker().ifPresent(b -> ((PluginMessageBroker) b).changeServer(teleporter, target.getServer()));
         });
+    }
+
+    private void completePositionTeleport(OnlineUser teleporter, Position target, boolean local) {
+        if (local) {
+            validateLocalWorld(target);
+        }
+        performTransactions();
+        if (updateLastPosition && canReturnToWorld(teleporter)) {
+            plugin.getDatabase().setLastPosition(teleporter, teleporter.getPosition());
+        }
+        if (local) {
+            teleporter.teleportLocally(target, async);
+            this.displayTeleportingComplete(teleporter);
+            teleporter.handleInvulnerability();
+            return;
+        }
+        plugin.getDatabase().setCurrentTeleport(teleporter, this);
+        plugin.getBroker().ifPresent(b -> ((PluginMessageBroker) b).changeServer(teleporter, target.getServer()));
     }
 
     private void executeRemote() throws TeleportationException {
@@ -192,8 +218,28 @@ public class Teleport implements Completable {
     }
 
     // Fire the teleport event
-    private void fireEvent(@NotNull ThrowingConsumer<ITeleportEvent> afterFired) {
-        plugin.fireEvent(plugin.getTeleportEvent(this), afterFired);
+    private void fireEvent(@NotNull Consumer<ITeleportEvent> afterFired) {
+        plugin.fireEvent(plugin.getTeleportEvent(this), event -> runTeleportCallback(() -> afterFired.accept(event)));
+    }
+
+    private void validateLocalWorld(@NotNull Position destination) {
+        if (!plugin.isWorldLoaded(destination.getWorld())) {
+            final World world = destination.getWorld();
+            plugin.log(Level.WARNING, "Cannot teleport " + teleporter.getName() + " on server '"
+                    + plugin.getServerName() + "': destination world '" + world.getName()
+                    + "' (" + world.getUuid() + ") is not loaded locally; destination server is '"
+                    + destination.getServer() + "'. Check the destination's world and server settings.");
+            throw new TeleportationException(TeleportationException.Type.WORLD_NOT_FOUND, plugin);
+        }
+    }
+
+    // Event callbacks and RTP continuations run after the command's exception handler has returned.
+    private void runTeleportCallback(@NotNull Runnable callback) {
+        try {
+            callback.run();
+        } catch (TeleportationException exception) {
+            plugin.runSync(() -> exception.displayMessage(executor, teleporter.getName()), executor);
+        }
     }
 
     // Check economy actions

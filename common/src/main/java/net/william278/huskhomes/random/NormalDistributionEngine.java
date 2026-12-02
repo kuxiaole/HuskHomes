@@ -28,8 +28,10 @@ import net.william278.huskhomes.position.World;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.Optional;
-import java.util.Random;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.logging.Level;
 
 /**
@@ -39,6 +41,8 @@ public final class NormalDistributionEngine extends RandomTeleportEngine {
 
     private final float mean;
     private final float standardDeviation;
+    private final Set<CompletableFuture<Optional<Position>>> requests = ConcurrentHashMap.newKeySet();
+    private volatile boolean closed;
 
     public NormalDistributionEngine(@NotNull HuskHomes plugin) {
         super(plugin, "Normal Distribution");
@@ -98,7 +102,7 @@ public final class NormalDistributionEngine extends RandomTeleportEngine {
      */
     private CompletableFuture<Optional<Location>> generateSafeLocation(@NotNull World world) {
         final Settings.RtpSettings.RtpRadius radius = plugin.getSettings().getRtp().getRegion(world);
-        return plugin.findSafeGroundLocation(generateLocation(
+        return plugin.findSafeRtpLocation(generateLocation(
                 getCenterPoint(world), mean, standardDeviation,
                 radius.getMin(), radius.getMax()
         ));
@@ -112,11 +116,19 @@ public final class NormalDistributionEngine extends RandomTeleportEngine {
      */
     private static float getDistributedRadius(float mean, float standardDeviation,
                                               float spawnRadius, float maxRadius) {
-        double value = (new Random().nextGaussian() * mean + standardDeviation) * maxRadius;
-        if (value < spawnRadius || value > maxRadius) {
-            return getDistributedRadius(mean, standardDeviation, spawnRadius, maxRadius);
+        if (!Float.isFinite(mean) || !Float.isFinite(standardDeviation)
+                || !Float.isFinite(spawnRadius) || !Float.isFinite(maxRadius)
+                || spawnRadius < 0 || maxRadius <= spawnRadius) {
+            throw new IllegalArgumentException("Invalid RTP distribution or radius bounds");
         }
-        return (float) value;
+        // Preserve the existing distribution while bounding rejection sampling for background refill.
+        for (int attempt = 0; attempt < 1024; attempt++) {
+            double value = (ThreadLocalRandom.current().nextGaussian() * mean + standardDeviation) * maxRadius;
+            if (value >= spawnRadius && value <= maxRadius) {
+                return (float) value;
+            }
+        }
+        throw new IllegalArgumentException("RTP distribution could not produce a radius within configured bounds");
     }
 
     /**
@@ -130,17 +142,49 @@ public final class NormalDistributionEngine extends RandomTeleportEngine {
 
     @Override
     public CompletableFuture<Optional<Position>> getRandomPosition(@NotNull World world, @NotNull String[] args) {
-        return plugin.supplyAsync(() -> {
-            Optional<Location> location = generateSafeLocation(world).join();
-            int attempts = 0;
-            while (location.isEmpty()) {
-                location = generateSafeLocation(world).join();
-                if (attempts >= maxAttempts) {
-                    return Optional.empty();
+        final CompletableFuture<Optional<Position>> result = new CompletableFuture<>();
+        requests.add(result);
+        result.whenComplete((position, error) -> requests.remove(result));
+        attempt(world, Math.max(1, maxAttempts), result);
+        return result;
+    }
+
+    private void attempt(World world, long remaining, CompletableFuture<Optional<Position>> result) {
+        if (closed || result.isDone() || remaining <= 0) {
+            result.complete(Optional.empty());
+            return;
+        }
+        try {
+            plugin.runAsync(() -> {
+                if (closed || result.isDone()) {
+                    result.complete(Optional.empty());
+                    return;
                 }
-                attempts++;
-            }
-            return location.map(resolved -> Position.at(resolved, plugin.getServerName()));
-        });
+                try {
+                    generateSafeLocation(world).whenComplete((location, error) -> {
+                        if (closed || result.isDone()) {
+                            result.complete(Optional.empty());
+                        } else if (error != null) {
+                            result.completeExceptionally(error);
+                        } else if (location.isPresent()) {
+                            result.complete(location.map(p -> Position.at(p, plugin.getServerName())));
+                        } else {
+                            attempt(world, remaining - 1, result);
+                        }
+                    });
+                } catch (Exception e) {
+                    result.completeExceptionally(e);
+                }
+            });
+        } catch (Exception e) {
+            result.completeExceptionally(e);
+        }
+    }
+
+    @Override
+    public void close() {
+        closed = true;
+        requests.forEach(future -> future.cancel(false));
+        requests.clear();
     }
 }

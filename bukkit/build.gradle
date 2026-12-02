@@ -1,3 +1,10 @@
+repositories {
+    maven {
+        url 'https://repo.codemc.org/repository/maven-public/'
+        content { includeGroup 'net.skinsrestorer' }
+    }
+}
+
 dependencies {
     implementation project(':common')
 
@@ -11,12 +18,17 @@ dependencies {
     compileOnly 'net.william278:desertwell:2.0.8'
     compileOnly 'com.github.MilkBowl:VaultAPI:1.7.1'
     compileOnly 'me.clip:placeholderapi:2.12.2'
+    compileOnly 'cn.lunadeer:DominionAPI:4.9.7'
+    compileOnly 'net.skinsrestorer:skinsrestorer-api:15.0.0'
     compileOnly('net.essentialsx:EssentialsX:2.21.1') {
         exclude group: 'org.spigotmc', module: 'spigot-api'
     }
     compileOnly 'org.projectlombok:lombok:1.18.42'
 
     testImplementation 'com.github.seeseemelk:MockBukkit-v1.20:3.22.0'
+    testImplementation 'cn.lunadeer:DominionAPI:4.9.7'
+    testImplementation 'org.mockito:mockito-core:5.12.0'
+    testImplementation "com.h2database:h2:${h2_driver_version}"
     testImplementation 'net.kyori:adventure-platform-bukkit:4.4.1'
     testImplementation 'net.kyori:adventure-api:4.26.1'
     testImplementation 'net.kyori:adventure-text-minimessage:4.26.1'

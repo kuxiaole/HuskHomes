@@ -84,8 +84,9 @@ public class HomeListCommand extends ListCommand {
             return;
         }
 
-        if (cachedLists.containsKey(user.getUuid())) {
-            executor.sendMessage(cachedLists.get(user.getUuid()).getNearestValidPage(page));
+        final PaginatedList cached = cachedLists.get(user.getUuid());
+        if (cached != null) {
+            executor.sendMessage(cached.getNearestValidPage(page));
             return;
         }
 

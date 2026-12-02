@@ -358,14 +358,14 @@ public class RtpCommand extends Command implements UserListTabCompletable {
         // Users can always RTP within the world and server they're currently on
         if (differentWorld || remoteServer) {
             if (differentWorld &&
-                    !teleporter.hasPermission(getPermission(worldName))) {
+                    !executor.hasPermission(getPermission(worldName))) {
                 plugin.getLocales().getLocale("error_no_permission")
                         .ifPresent(executor::sendMessage);
                 return Optional.empty();
             }
 
             if (remoteServer &&
-                    !teleporter.hasPermission(getPermission(targetServer))) {
+                    !executor.hasPermission(getPermission(targetServer))) {
                 plugin.getLocales().getLocale("error_no_permission")
                         .ifPresent(executor::sendMessage);
                 return Optional.empty();
@@ -388,10 +388,11 @@ public class RtpCommand extends Command implements UserListTabCompletable {
             targetServer = plugin.getServerName();
         }
 
-        // Preserve the original automatic cross-server RTP behavior for Redis. Explicitly selected
-        // remote servers use the pending-teleport flow below and work with either broker type.
+        // Automatic server selection is opt-in and requires Redis. Explicit remote destinations
+        // remain available with either broker regardless of the automatic selection setting.
         final boolean automaticRedisRtp = targetServer == null
                 && plugin.getSettings().getRtp().isCrossServer()
+                && plugin.getSettings().getRtp().isAutoCrossServer()
                 && crossServerAvailable
                 && plugin.getSettings().getCrossServer().getBrokerType() == Broker.Type.REDIS;
         if ((remoteServer || automaticRedisRtp) && plugin.getSettings().getRtp().isCrossServer()
@@ -538,7 +539,7 @@ public class RtpCommand extends Command implements UserListTabCompletable {
                                  @NotNull World world, @NotNull String[] args) {
         plugin.getRandomTeleportEngine()
                 .getRandomPosition(world, args)
-                .thenAccept(position -> {
+                .thenAccept(position -> plugin.runAsync(() -> {
                     if (position.isEmpty()) {
                         plugin.getLocales().getLocale("error_rtp_randomization_timeout")
                                 .ifPresent(executor::sendMessage);
@@ -553,6 +554,6 @@ public class RtpCommand extends Command implements UserListTabCompletable {
                             .transactionWorld(position.get().getWorld())
                             .target(position.get());
                     builder.buildAndComplete(executor.equals(teleporter), args);
-                });
+                }));
     }
 }

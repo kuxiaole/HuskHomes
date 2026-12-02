@@ -35,6 +35,10 @@ public interface BukkitHookProvider extends HookProvider {
         final Settings settings = getPlugin().getSettings();
 
         // Hooks
+        hooks.add(new BukkitMenuHook(getPlugin()));
+        if (isDependencyAvailable("Dominion") && settings.getRtp().isAvoidDominion()) {
+            hooks.add(new DominionHook(getPlugin()));
+        }
         if (isDependencyAvailable("Vault") && settings.getEconomy().isEnabled()) {
             hooks.add(new VaultEconomyHook(getPlugin()));
         }

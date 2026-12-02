@@ -25,12 +25,15 @@ import be.seeseemelk.mockbukkit.entity.PlayerMock;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import net.william278.huskhomes.command.Command;
+import net.william278.huskhomes.command.RtpCommand;
 import net.william278.huskhomes.position.*;
 import net.william278.huskhomes.user.BukkitUser;
 import net.william278.huskhomes.user.ConsoleUser;
+import net.william278.huskhomes.user.CommandUser;
 import net.william278.huskhomes.user.OnlineUser;
 import net.william278.huskhomes.user.User;
 import net.william278.huskhomes.util.TransactionResolver;
+import net.william278.huskhomes.util.Task;
 import net.william278.huskhomes.util.ValidationException;
 import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.*;
@@ -41,9 +44,13 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.lang.reflect.Method;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.stream.Stream;
 
 /**
@@ -61,6 +68,11 @@ public class BukkitPluginTests {
         server = MockBukkit.mock();
         server.addSimpleWorld("world");
         plugin = MockBukkit.load(BukkitHuskHomes.class);
+    }
+
+    @AfterAll
+    public static void tearDownPlugin() {
+        MockBukkit.unmock();
     }
 
     @Nested
@@ -93,6 +105,66 @@ public class BukkitPluginTests {
             Assertions.assertNotNull(plugin.getConfig());
         }
 
+    }
+
+    @Nested
+    @DisplayName("Folia Compatibility Regressions")
+    public class FoliaCompatibilityTests {
+
+        @Test
+        public void testConcurrentPlayerAdaptersReuseIdentity() {
+            final PlayerMock player = server.addPlayer();
+            final BukkitUser expected = plugin.getOnlineUser(player);
+            CompletableFuture.allOf(Stream.generate(() -> CompletableFuture.runAsync(() ->
+                    Assertions.assertSame(expected, plugin.getOnlineUser(player))))
+                    .limit(16).toArray(CompletableFuture[]::new)).join();
+        }
+
+        @Test
+        public void testGlobalPlayerListsAreIndependentSnapshots() {
+            final User user = User.of(UUID.randomUUID(), "NetworkPlayer");
+            final List<User> players = new ArrayList<>(List.of(user));
+            try {
+                plugin.setUserList("snapshot-a", players);
+                players.clear();
+                Assertions.assertEquals(List.of(user), plugin.getGlobalUserList().get("snapshot-a"));
+                plugin.setUserList("snapshot-b", List.of(User.of(user.getUuid(), user.getName())));
+                Assertions.assertTrue(plugin.getGlobalUserList().get("snapshot-a").isEmpty());
+                Assertions.assertEquals(List.of(user), plugin.getGlobalUserList().get("snapshot-b"));
+            } finally {
+                plugin.getGlobalUserList().remove("snapshot-a");
+                plugin.getGlobalUserList().remove("snapshot-b");
+            }
+        }
+
+        @Test
+        public void testCompletedAndCancelledTasksAreUntracked() {
+            final Task.Sync completed = plugin.runSyncDelayed(() -> {}, null, 1L);
+            Assertions.assertTrue(plugin.getTasks().contains(completed));
+            server.getScheduler().performOneTick();
+            Assertions.assertFalse(plugin.getTasks().contains(completed));
+
+            final Task.Sync cancelled = plugin.runSyncDelayed(() ->
+                    Assertions.fail("A cancelled task must not run"), null, 100L);
+            cancelled.cancel();
+            Assertions.assertFalse(plugin.getTasks().contains(cancelled));
+        }
+
+        @Test
+        public void testConsoleRtpUsesExecutorWorldPermission() throws ReflectiveOperationException {
+            server.addSimpleWorld("rtp_target");
+            final BukkitUser teleporter = plugin.getOnlineUser(server.addPlayer());
+            final RtpCommand command = plugin.getCommand(RtpCommand.class).orElseThrow();
+            teleporter.getPlayer().addAttachment(plugin, command.getPermission("rtp_target"), false);
+            final Method validate = RtpCommand.class.getDeclaredMethod("validateRtp",
+                    OnlineUser.class, CommandUser.class, String.class, String.class);
+            validate.setAccessible(true);
+
+            Assertions.assertFalse(teleporter.hasPermission(command.getPermission("rtp_target")));
+            final Optional<?> destination = (Optional<?>) validate.invoke(
+                    command, teleporter, plugin.getConsole(), "rtp_target", null);
+            Assertions.assertTrue(destination.isPresent());
+        }
     }
 
     @Nested

@@ -28,8 +28,7 @@ import net.william278.huskhomes.network.PluginMessageBroker;
 import net.william278.huskhomes.position.Location;
 import net.william278.huskhomes.position.Position;
 import net.william278.huskhomes.teleport.TeleportationException;
-import net.william278.huskhomes.util.BukkitPaperCompat;
-import org.bukkit.Bukkit;
+import net.william278.huskhomes.util.Task;
 import org.bukkit.NamespacedKey;
 import org.bukkit.entity.Player;
 import org.bukkit.event.player.PlayerTeleportEvent;
@@ -54,10 +53,27 @@ public class BukkitUser extends OnlineUser {
     private static final Method SEND_RICH_MESSAGE = getSendRichMessageMethod();
     private final NamespacedKey INVULNERABLE_KEY = new NamespacedKey((BukkitHuskHomes) plugin, "invulnerable");
     private final Player bukkitPlayer;
+    private volatile Snapshot snapshot;
+    private Task.Repeating snapshotTask;
+    private int snapshotTicks;
 
     private BukkitUser(@NotNull Player bukkitPlayer, @NotNull BukkitHuskHomes plugin) {
         super(bukkitPlayer.getUniqueId(), bukkitPlayer.getName(), plugin);
         this.bukkitPlayer = bukkitPlayer;
+        if (plugin.isFolia()) {
+            if (!plugin.isOnPlayerThread(bukkitPlayer)) {
+                throw new IllegalStateException("Player adapters must be created on the owning region");
+            }
+            refreshSnapshot();
+            this.snapshotTask = plugin.getRepeatingTask(() -> {
+                if (plugin.getOnlineUserMap().get(getUuid()) != this) {
+                    snapshotTask.cancel();
+                    return;
+                }
+                refreshSnapshot();
+            }, this, 1L);
+            snapshotTask.run();
+        }
     }
 
     @NotNull
@@ -73,17 +89,26 @@ public class BukkitUser extends OnlineUser {
 
     @Override
     public Position getPosition() {
+        if (useSnapshot()) {
+            return copyPosition(snapshot.position());
+        }
         return BukkitHuskHomes.Adapter.adapt(bukkitPlayer.getLocation(), plugin.getServerName());
     }
 
     @Override
     public Optional<Position> getBedSpawnPosition() {
-        return Optional.ofNullable(bukkitPlayer.getBedSpawnLocation())
+        if (useSnapshot()) {
+            return snapshot.bedSpawn().map(BukkitUser::copyPosition);
+        }
+        return Optional.ofNullable(((BukkitHuskHomes) plugin).getRespawnLocation(bukkitPlayer))
                 .map(loc -> BukkitHuskHomes.Adapter.adapt(loc, plugin.getServerName()));
     }
 
     @Override
     public double getHealth() {
+        if (useSnapshot()) {
+            return snapshot.health();
+        }
         return bukkitPlayer.getHealth();
     }
 
@@ -100,6 +125,9 @@ public class BukkitUser extends OnlineUser {
     @Override
     @NotNull
     public Map<String, Boolean> getPermissions() {
+        if (useSnapshot()) {
+            return snapshot.permissions();
+        }
         return bukkitPlayer.getEffectivePermissions().stream()
                 .collect(Collectors.toMap(
                         PermissionAttachmentInfo::getPermission,
@@ -154,11 +182,42 @@ public class BukkitUser extends OnlineUser {
 
     private void runOnPlayerThread(@NotNull Runnable runnable) {
         final BukkitHuskHomes bukkitPlugin = (BukkitHuskHomes) plugin;
-        if (!bukkitPlugin.getScheduler().isUsingFolia() && Bukkit.isPrimaryThread()) {
+        if (bukkitPlugin.isStopping()) {
+            return;
+        }
+        if (bukkitPlugin.isOnPlayerThread(bukkitPlayer)) {
             runnable.run();
             return;
         }
         bukkitPlugin.runSync(runnable, this);
+    }
+
+    private boolean useSnapshot() {
+        final BukkitHuskHomes bukkitPlugin = (BukkitHuskHomes) plugin;
+        return bukkitPlugin.isFolia() && !bukkitPlugin.isOnPlayerThread(bukkitPlayer);
+    }
+
+    private static Position copyPosition(@NotNull Position position) {
+        final net.william278.huskhomes.position.World world = position.getWorld();
+        return Position.at(position.getX(), position.getY(), position.getZ(), position.getYaw(), position.getPitch(),
+                net.william278.huskhomes.position.World.from(world.getName(), world.getUuid(), world.getEnvironment()),
+                position.getServer());
+    }
+
+    private void refreshSnapshot() {
+        // Permissions and the respawn point change less often than movement state.
+        final boolean refreshPermissions = snapshot == null || snapshotTicks++ % 20 == 0;
+        snapshot = new Snapshot(
+                getPosition(),
+                refreshPermissions ? getBedSpawnPosition() : snapshot.bedSpawn(),
+                getHealth(), isMoving(), isVanished(), hasInvulnerability(),
+                refreshPermissions ? Map.copyOf(getPermissions()) : snapshot.permissions()
+        );
+    }
+
+    private record Snapshot(Position position, Optional<Position> bedSpawn, double health,
+                            boolean moving, boolean vanished, boolean invulnerable,
+                            Map<String, Boolean> permissions) {
     }
 
     private static Method getSendRichMessageMethod() {
@@ -195,8 +254,8 @@ public class BukkitUser extends OnlineUser {
             bukkitPlayer.leaveVehicle();
             bukkitPlayer.eject();
             bukkitPlayer.setFallDistance(0f);
-            if (async || ((BukkitHuskHomes) plugin).getScheduler().isUsingFolia()) {
-                BukkitPaperCompat.teleportAsync(bukkitPlayer, location);
+            if (async || ((BukkitHuskHomes) plugin).isFolia()) {
+                ((BukkitHuskHomes) plugin).teleportAsync(bukkitPlayer, location);
                 return;
             }
             bukkitPlayer.teleport(location, PlayerTeleportEvent.TeleportCause.PLUGIN);
@@ -205,22 +264,33 @@ public class BukkitUser extends OnlineUser {
 
     @Override
     public boolean isMoving() {
+        if (useSnapshot()) {
+            return snapshot.moving();
+        }
         return bukkitPlayer.getVelocity().length() >= 0.1;
     }
 
     @Override
     public void sendPluginMessage(byte[] message) {
-        bukkitPlayer.sendPluginMessage((BukkitHuskHomes) plugin, PluginMessageBroker.BUNGEE_CHANNEL_ID, message);
+        final byte[] payload = message.clone();
+        runOnPlayerThread(() -> bukkitPlayer.sendPluginMessage(
+                (BukkitHuskHomes) plugin, PluginMessageBroker.BUNGEE_CHANNEL_ID, payload));
     }
 
     @Override
     public boolean isVanished() {
+        if (useSnapshot()) {
+            return snapshot.vanished();
+        }
         return bukkitPlayer.hasMetadata(VANISHED_META_KEY) && bukkitPlayer.getMetadata(VANISHED_META_KEY).stream()
                 .map(MetadataValue::asBoolean).findFirst().orElse(false);
     }
 
     @Override
     public boolean hasInvulnerability() {
+        if (useSnapshot()) {
+            return snapshot.invulnerable();
+        }
         return markedAsInvulnerable || bukkitPlayer.getPersistentDataContainer()
                 .has(INVULNERABLE_KEY, PersistentDataType.INTEGER);
     }
@@ -231,19 +301,23 @@ public class BukkitUser extends OnlineUser {
         if (invulnerableTicks <= 0) {
             return;
         }
-        markedAsInvulnerable = true;
-        bukkitPlayer.getPersistentDataContainer().set(INVULNERABLE_KEY, PersistentDataType.INTEGER, 1);
-        bukkitPlayer.setInvulnerable(true);
-        plugin.runSyncDelayed(this::removeInvulnerabilityIfPermitted, this, invulnerableTicks);
+        runOnPlayerThread(() -> {
+            markedAsInvulnerable = true;
+            bukkitPlayer.getPersistentDataContainer().set(INVULNERABLE_KEY, PersistentDataType.INTEGER, 1);
+            bukkitPlayer.setInvulnerable(true);
+            plugin.runSyncDelayed(this::removeInvulnerabilityIfPermitted, this, invulnerableTicks);
+        });
     }
 
     @Override
     public void removeInvulnerabilityIfPermitted() {
-        if (this.hasInvulnerability()) {
-            bukkitPlayer.setInvulnerable(false);
-        }
-        bukkitPlayer.getPersistentDataContainer().remove(INVULNERABLE_KEY);
-        markedAsInvulnerable = false;
+        runOnPlayerThread(() -> {
+            if (this.hasInvulnerability()) {
+                bukkitPlayer.setInvulnerable(false);
+            }
+            bukkitPlayer.getPersistentDataContainer().remove(INVULNERABLE_KEY);
+            markedAsInvulnerable = false;
+        });
     }
 
     /**

@@ -124,7 +124,8 @@ public interface MessageHandler {
     }
 
     default void handleRtpRequestLocation(@NotNull Message message) {
-        final Optional<World> requested = message.getPayload().getString().flatMap(
+        final Optional<World> requested = message.getPayload().getString()
+                .or(() -> message.getPayload().getWorld().map(World::getName)).flatMap(
                 name -> getPlugin().getWorlds().stream().filter(w -> w.getName().equalsIgnoreCase(name)).findFirst());
         requested.map(world -> getPlugin().getRandomTeleportEngine().getRandomPosition(world, new String[0]))
                 .orElse(CompletableFuture.completedFuture(Optional.empty()))
@@ -148,6 +149,7 @@ public interface MessageHandler {
 
         Teleport.builder(getPlugin())
                 .teleporter(receiver)
+                .type(Teleport.Type.RANDOM_TELEPORT)
                 .actions(TransactionResolver.Action.RANDOM_TELEPORT)
                 .transactionWorld(position.get().getWorld())
                 .target(position.get())

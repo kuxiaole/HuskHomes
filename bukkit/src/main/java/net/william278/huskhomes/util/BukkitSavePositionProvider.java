@@ -20,8 +20,8 @@
 package net.william278.huskhomes.util;
 
 import net.william278.huskhomes.BukkitHuskHomes;
+import net.william278.huskhomes.hook.DominionHook;
 import net.william278.huskhomes.position.Location;
-import org.bukkit.Chunk;
 import org.bukkit.ChunkSnapshot;
 import org.bukkit.Material;
 import org.bukkit.World;
@@ -31,6 +31,20 @@ import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 
 public interface BukkitSavePositionProvider extends SavePositionProvider {
+
+    @Override
+    default CompletableFuture<Boolean> isRtpLocationAllowed(@NotNull Location location) {
+        final BukkitHuskHomes plugin = (BukkitHuskHomes) getPlugin();
+        if (plugin.isStopping()) {
+            return CompletableFuture.completedFuture(false);
+        }
+        if (!plugin.getSettings().getRtp().isAvoidDominion() || !plugin.isDependencyAvailable("Dominion")) {
+            return CompletableFuture.completedFuture(true);
+        }
+        // An installed but unavailable integration must not silently approve protected points.
+        return plugin.getHook(DominionHook.class).map(hook -> hook.isRtpAllowed(location))
+                .orElseGet(() -> CompletableFuture.completedFuture(false));
+    }
 
     @Override
     default CompletableFuture<Optional<Location>> findSafeGroundLocation(@NotNull Location location) {
@@ -44,8 +58,7 @@ public interface BukkitSavePositionProvider extends SavePositionProvider {
             return CompletableFuture.completedFuture(Optional.empty());
         }
 
-        return BukkitPaperCompat.getChunkAtAsync(getPlugin(), bukkitLocation.getWorld(), bukkitLocation)
-                .thenApply(Chunk::getChunkSnapshot)
+        return ((BukkitHuskHomes) getPlugin()).getChunkSnapshot(bukkitLocation)
                 .thenApply(snapshot -> findSafeLocationNear(
                         location,
                         snapshot,

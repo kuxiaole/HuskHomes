@@ -60,6 +60,20 @@ public abstract class Database {
 
     protected HuskHomes plugin;
 
+    private final MenuDataStore menuData = new MenuDataStore(this);
+
+    public final MenuDataStore getMenuDataStore() { return menuData; }
+
+    @FunctionalInterface
+    protected interface SqlOperation<T> {
+        T run(Connection connection) throws SQLException;
+    }
+
+    // SQLite owns a persistent connection; the other implementations return pooled connections.
+    protected <T> T withMenuConnection(SqlOperation<T> operation) throws SQLException {
+        throw new SQLException("Menu storage is unsupported by this database implementation");
+    }
+
     @Getter
     @Setter
     private boolean loaded;

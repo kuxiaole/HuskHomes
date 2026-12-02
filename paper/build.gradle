@@ -16,7 +16,7 @@ dependencies {
     implementation project(':bukkit')
     compileOnly project(':common')
 
-    compileOnly 'io.papermc.paper:paper-api:26.2.build.+'
+    compileOnly 'io.papermc.paper:paper-api:26.3.build.49-alpha'
     compileOnly 'org.bstats:bstats-bukkit:3.2.1'
     compileOnly 'org.jetbrains:annotations:26.1.0'
     compileOnly 'net.william278:desertwell:2.0.8'
@@ -24,7 +24,17 @@ dependencies {
     compileOnly 'me.clip:placeholderapi:2.12.2'
     compileOnly 'org.projectlombok:lombok:1.18.42'
 
+    // Exercise shared Bukkit bytecode against the modern Paper API.
+    testImplementation "io.papermc.paper:paper-api:${findProperty('paper_test_api_version') ?: '26.3.build.49-alpha'}"
+
     annotationProcessor 'org.projectlombok:lombok:1.18.42'
+}
+
+tasks.named('test') {
+    if (project.hasProperty('menu_audit_jar')) {
+        dependsOn tasks.named('shadowJar')
+        systemProperty 'menu.audit.jar', project.property('menu_audit_jar')
+    }
 }
 
 shadowJar {
@@ -89,7 +99,7 @@ shadowJar {
 
 tasks {
     runServer {
-        minecraftVersion('1.21.4')
+        minecraftVersion('26.3')
 
         downloadPlugins {
             url("https://download.luckperms.net/1571/bukkit/loader/LuckPerms-Bukkit-5.4.154.jar")

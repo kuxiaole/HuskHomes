@@ -1,0 +1,54 @@
+# 支持的动作:
+# - "[close]" : 关闭当前菜单
+# - "[next_page]" / "[prev_page]" : 翻到上一页/下一页
+# - "[set_home]" : 在脚下设置一个新家
+# - "[sound] <音效名> <音量> <音调>" : 播放原声音效
+#
+# layout 中的 * 会自动填充玩家的家
+
+title: "&8cyuhomes | 我的家 ({page}/{total})"
+rows: 6
+layout:
+  - "#########"
+  - "#*******#"
+  - "#*******#"
+  - "#*******#"
+  - "#*******#"
+  - "P###S###N"
+items:
+  "#":
+    material: LIGHT_BLUE_STAINED_GLASS_PANE
+    name: "&r"
+  "P":
+    material: BLUE_STAINED_GLASS_PANE
+    name: "&e&l⬅ 上一页"
+    actions:
+      - "[prev_page]"
+      - "[sound] UI_BUTTON_CLICK 1.0 1.0"
+  "N":
+    material: BLUE_STAINED_GLASS_PANE
+    name: "&e&l下一页 ➡"
+    actions:
+      - "[next_page]"
+      - "[sound] UI_BUTTON_CLICK 1.0 1.0"
+  "S":
+    material: CYAN_BED
+    name: "&b&l设置新家"
+    lore:
+      - "&7在当前位置设置一个新的家"
+      - "&7已有家数 - &f%cyuhuskhomes_home_count%"
+      - "&8点击后使用 HuskHomes 默认限制"
+    actions:
+      - "[set_home]"
+      - "[sound] ENTITY_EXPERIENCE_ORB_PICKUP 1.0 1.2"
+home-item:
+  material: LIGHT_BLUE_BED
+  name: "&b{home_name}"
+  lore:
+    - "&7世界 - &f{world}"
+    - "&7坐标 - &f{x}, {y}, {z}"
+    - "&7描述 - &f{description}"
+    - "&7状态 - &f{privacy}"
+    - ""
+    - "&b左键 &7传送到这个家"
+    - "&b右键 &7打开设置"

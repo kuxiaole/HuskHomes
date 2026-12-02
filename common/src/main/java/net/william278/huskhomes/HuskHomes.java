@@ -70,7 +70,7 @@ public interface HuskHomes extends Task.Supplier, EventDispatcher, SavePositionP
     default void load() {
         try {
             loadConfigs();
-            setHooks(Sets.newHashSet());
+            setHooks(Sets.newConcurrentHashSet());
             loadHooks(PluginHook.Register.ON_LOAD);
             registerHooks(PluginHook.Register.ON_LOAD);
         } catch (ConfigurationException e) {
@@ -122,6 +122,7 @@ public interface HuskHomes extends Task.Supplier, EventDispatcher, SavePositionP
     default void shutdown() {
         log(Level.INFO, String.format("Disabling HuskHomes v%s...", getPluginVersion()));
         try {
+            closeRandomTeleportEngine();
             unloadHooks(PluginHook.Register.values());
             closeDatabase();
             closeBroker();
@@ -208,6 +209,12 @@ public interface HuskHomes extends Task.Supplier, EventDispatcher, SavePositionP
      */
     @NotNull
     List<World> getWorlds();
+
+    /** Check whether a local destination world can be resolved without loading it. */
+    default boolean isWorldLoaded(@NotNull World world) {
+        return getWorlds().stream().anyMatch(loaded -> loaded.equals(world)
+                || loaded.getName().equals(world.getName()));
+    }
 
     /**
      * Returns a list of enabled commands.

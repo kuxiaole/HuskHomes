@@ -70,6 +70,11 @@ public class H2Database extends Database {
         return connectionPool.getConnection();
     }
 
+    @Override
+    protected <T> T withMenuConnection(SqlOperation<T> operation) throws SQLException {
+        try (Connection connection = getConnection()) { return operation.run(connection); }
+    }
+
     @SuppressWarnings("SqlSourceToSinkFlow")
     @Override
     protected void executeScript(@NotNull Connection connection, @NotNull String name) throws SQLException {
