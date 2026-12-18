@@ -78,7 +78,13 @@ public final class BukkitPaperCompat {
             }
         }
         final CompletableFuture<Chunk> future = new CompletableFuture<>();
-        plugin.runSync(() -> future.complete(world.getChunkAt(location)));
+        plugin.runSync(() -> {
+            try {
+                future.complete(world.getChunkAt(location));
+            } catch (Throwable error) {
+                future.completeExceptionally(error);
+            }
+        });
         return future;
     }
 

@@ -52,6 +52,7 @@ import net.william278.huskhomes.position.Location;
 import net.william278.huskhomes.position.Position;
 import net.william278.huskhomes.position.World;
 import net.william278.huskhomes.random.RandomTeleportEngine;
+import net.william278.huskhomes.random.RtpSearch;
 import net.william278.huskhomes.user.*;
 import net.william278.huskhomes.util.BukkitSavePositionProvider;
 import net.william278.huskhomes.util.BukkitPaperCompat;
@@ -78,11 +79,13 @@ import space.arim.morepaperlib.scheduling.AsynchronousScheduler;
 import space.arim.morepaperlib.scheduling.AttachedScheduler;
 import space.arim.morepaperlib.scheduling.GracefulScheduling;
 import space.arim.morepaperlib.scheduling.RegionalScheduler;
+import space.arim.morepaperlib.scheduling.ScheduledTask;
 
 import java.io.File;
 import java.nio.file.Path;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Level;
 
 @Getter
@@ -97,6 +100,32 @@ public class BukkitHuskHomes extends JavaPlugin implements HuskHomes, BukkitTask
     private Toilet toilet;
     private static boolean folia;
     private volatile boolean stopping;
+
+    public boolean guildTeleport(org.bukkit.entity.Player viewer, String server, String world,
+                                 double x, double y, double z, float yaw, float pitch) {
+        if (stopping || (!server.equals(getServerName()) && !getSettings().getCrossServer().isEnabled())) return false;
+        var destination = Position.at(x, y, z, yaw, pitch, World.from(world), server);
+        return net.william278.huskhomes.teleport.Teleport.builder(this)
+                .teleporter(getOnlineUser(viewer)).target(destination)
+                .type(net.william278.huskhomes.teleport.Teleport.Type.GUILD)
+                .buildAndComplete(true);
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public java.util.concurrent.CompletionStage<Boolean> guildLanding(java.util.UUID player, Position target) {
+        var service = getServer().getPluginManager().getPlugin("KUGuild");
+        if (!stopping && service != null && service.isEnabled() && getServerName().equals(target.getServer())) {
+            try {
+                return (java.util.concurrent.CompletionStage<Boolean>) service.getClass()
+                        .getMethod("landing", java.util.UUID.class, String.class, double.class, double.class, double.class)
+                        .invoke(service, player, target.getWorld().getName(), target.getX(), target.getY(), target.getZ());
+            } catch (ReflectiveOperationException ex) {
+                getLogger().warning("公会传送复核失败 " + ex.getClass().getSimpleName());
+            }
+        }
+        return CompletableFuture.completedFuture(false);
+    }
     private final Set<Task.Base> tasks = Sets.newConcurrentHashSet();
     private final Set<CompletableFuture<ChunkSnapshot>> snapshotRequests = Sets.newConcurrentHashSet();
 
@@ -106,6 +135,8 @@ public class BukkitHuskHomes extends JavaPlugin implements HuskHomes, BukkitTask
     private final Map<UUID, OnlineUser> onlineUserMap = Maps.newConcurrentMap();
     private final Map<String, List<User>> globalUserList = Maps.newConcurrentMap();
     private final List<Command> commands = Lists.newArrayList();
+    @Getter(lombok.AccessLevel.NONE)
+    private volatile List<World> worldSnapshot = List.of();
 
     @Setter
     private volatile Set<Hook> hooks = Sets.newConcurrentHashSet();
@@ -121,15 +152,15 @@ public class BukkitHuskHomes extends JavaPlugin implements HuskHomes, BukkitTask
     private EventListener eventListener;
     private volatile RandomTeleportEngine randomTeleportEngine;
     @Setter
-    private Spawn serverSpawn;
+    private volatile Spawn serverSpawn;
     @Setter
-    private UnsafeBlocks unsafeBlocks;
+    private volatile UnsafeBlocks unsafeBlocks;
     @Setter
     @Nullable
     private Broker broker;
     @Setter
     @Nullable
-    private Server serverName;
+    private volatile Server serverName;
 
     // Super constructor for unit testing
     @TestOnly
@@ -148,6 +179,10 @@ public class BukkitHuskHomes extends JavaPlugin implements HuskHomes, BukkitTask
         this.stopping = false;
         this.morePaperLib = new MorePaperLib(this);
         folia = getScheduler().isUsingFolia();
+        if (isFolia()) {
+            refreshWorldSnapshot();
+            getSyncScheduler().runAtFixedRate(this::refreshWorldSnapshot, 1L, 20L);
+        }
         this.createAudiences();
         this.toilet = BukkitToilet.create(getDumpOptions());
         this.enable();
@@ -176,9 +211,10 @@ public class BukkitHuskHomes extends JavaPlugin implements HuskHomes, BukkitTask
     public void onDisable() {
         this.stopping = true;
         this.cancelTasks();
+        this.shutdown();
         this.snapshotRequests.forEach(future -> future.cancel(false));
         this.snapshotRequests.clear();
-        this.shutdown();
+        this.worldSnapshot = List.of();
         this.onlineUserMap.clear();
         this.savedUsers.clear();
         this.globalUserList.clear();
@@ -310,35 +346,34 @@ public class BukkitHuskHomes extends JavaPlugin implements HuskHomes, BukkitTask
 
     @NotNull
     public CompletableFuture<ChunkSnapshot> getChunkSnapshot(@NotNull org.bukkit.Location location) {
+        return getChunkSnapshot(location, null);
+    }
+
+    @NotNull
+    public CompletableFuture<ChunkSnapshot> getChunkSnapshot(@NotNull org.bukkit.Location location,
+                                                              @Nullable RtpSearch search) {
         final CompletableFuture<ChunkSnapshot> future = new CompletableFuture<>();
         snapshotRequests.add(future);
         future.whenComplete((snapshot, error) -> snapshotRequests.remove(future));
-        if (stopping) {
+        if (stopping || (search != null && !search.active())) {
             future.cancel(false);
             return future;
         }
+        final org.bukkit.Location target = location.clone();
         try {
-            getChunkAtAsync(location).whenComplete((chunk, error) -> {
+            if (search != null) search.stage("chunk-load");
+            getChunkAtAsync(target).whenComplete((chunk, error) -> {
+                if (search != null) search.completed("chunk-load", error);
                 if (error != null) {
                     future.completeExceptionally(error);
                     return;
                 }
-                if (stopping || future.isDone()) {
+                if (stopping || future.isDone() || (search != null && !search.active())) {
                     future.cancel(false);
                     return;
                 }
                 try {
-                    getScheduler().regionSpecificScheduler(location).run(() -> {
-                        try {
-                            if (stopping || future.isDone()) {
-                                future.cancel(false);
-                            } else {
-                                future.complete(chunk.getChunkSnapshot());
-                            }
-                        } catch (Throwable e) {
-                            future.completeExceptionally(e);
-                        }
-                    });
+                    scheduleSnapshot(target, Objects.requireNonNull(chunk, "Chunk load returned no chunk"), search, future);
                 } catch (Throwable e) {
                     future.completeExceptionally(e);
                 }
@@ -347,6 +382,46 @@ public class BukkitHuskHomes extends JavaPlugin implements HuskHomes, BukkitTask
             future.completeExceptionally(e);
         }
         return future;
+    }
+
+    private void scheduleSnapshot(org.bukkit.Location target, Chunk chunk, @Nullable RtpSearch search,
+                                  CompletableFuture<ChunkSnapshot> future) {
+        if (search != null) search.stage("region-wait");
+        final AtomicBoolean pending = new AtomicBoolean(true);
+        final ScheduledTask task = getScheduler().regionSpecificScheduler(target).runDelayed(() -> {
+            if (!pending.compareAndSet(true, false)) return;
+            try {
+                if (stopping || future.isDone() || (search != null && !search.active())) {
+                    future.cancel(false);
+                    return;
+                }
+                if (search != null) {
+                    search.stage("snapshot");
+                    if (!chunk.isLoaded() || chunk.getWorld() != target.getWorld()
+                            || Bukkit.getWorld(chunk.getWorld().getUID()) != target.getWorld()) {
+                        throw new IllegalStateException("RTP chunk or world unloaded before snapshot");
+                    }
+                }
+                final ChunkSnapshot snapshot = chunk.getChunkSnapshot();
+                if (search != null) search.completed("snapshot", null);
+                future.complete(snapshot);
+            } catch (Throwable e) {
+                future.completeExceptionally(e);
+            }
+        }, 1L);
+        // Native loading has finished. Only a still-queued region task can now be discarded.
+        future.whenComplete((snapshot, failure) -> {
+            if (pending.compareAndSet(true, false)) task.cancel();
+        });
+        if (search != null) search.cancelPending(future, () -> {
+            if (pending.compareAndSet(true, false)) {
+                try {
+                    task.cancel();
+                } finally {
+                    future.cancel(false);
+                }
+            }
+        });
     }
 
     @Override
@@ -390,7 +465,17 @@ public class BukkitHuskHomes extends JavaPlugin implements HuskHomes, BukkitTask
     @Override
     @NotNull
     public List<World> getWorlds() {
+        if (isFolia() && morePaperLib != null && !getScheduler().isOnGlobalRegionThread()) {
+            // Command workers and tab suggestions must not iterate the live world list.
+            return worldSnapshot.stream().map(w -> World.from(w.getName(), w.getUuid(), w.getEnvironment())).toList();
+        }
         return getServer().getWorlds().stream().map(Adapter::adapt).toList();
+    }
+
+    private void refreshWorldSnapshot() {
+        if (!stopping) {
+            worldSnapshot = getServer().getWorlds().stream().map(Adapter::adapt).toList();
+        }
     }
 
     @Override

@@ -33,6 +33,132 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class QueuedRandomTeleportTests {
     @Test
+    void schedulerSubmissionAndCancellationNeverHoldQueueMonitor() throws Exception {
+        try (Harness h = new Harness(1)) {
+            h.deferRefresh = true;
+            h.fill(4);
+            assertEquals(1, h.refreshSubmissions);
+            h.engine.close();
+            assertEquals(1, h.refreshCancellations);
+            assertEquals(0, h.generations.get());
+        }
+    }
+
+    @Test
+    void timeoutDoesNotFreeBackgroundSlotWhileGroundCheckIsPending() throws Exception {
+        try (Harness h = new Harness(1)) {
+            h.engine.close();
+            h.engine = new QueuedRandomTeleportEngine(h.plugin, new NormalDistributionEngine(h.plugin), 100);
+            h.engine.start();
+            final CompletableFuture<Optional<Location>> pending = new CompletableFuture<>();
+            h.validator = location -> pending;
+            h.fill(1);
+            h.warning.get(5, TimeUnit.SECONDS);
+            assertFalse(pending.isDone());
+            h.fill(100);
+            assertEquals(1, h.validations.size());
+            pending.complete(Optional.empty());
+            assertEquals(1, h.validations.size(), "Late completions must not retry");
+            h.validator = location -> CompletableFuture.completedFuture(Optional.of(location));
+            h.fill(1);
+            assertEquals(1, h.validations.size(), "Back off after timeout");
+            h.fill(1);
+            assertEquals(2, h.validations.size());
+            h.take();
+            assertEquals(h.validations.get(1).getX(), h.validations.get(2).getX());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void staleWorkDrainsAcrossWorldRemovalOrReload(boolean reload) throws Exception {
+        try (Harness h = new Harness(1)) {
+            h.installNormal();
+            final CompletableFuture<Optional<Location>> pending = new CompletableFuture<>();
+            h.validator = location -> pending;
+            h.fill(1);
+            if (reload) {
+                h.installNormal();
+            } else {
+                h.worlds = List.of();
+                h.fill(1);
+                h.worlds = List.of(h.world);
+            }
+            h.fill(10);
+            assertEquals(1, h.validations.size());
+            assertFalse(pending.isDone());
+            pending.complete(Optional.of(Location.at(0, 65, 0, h.world)));
+            h.validator = location -> CompletableFuture.completedFuture(Optional.of(location));
+            h.fill(2);
+            assertEquals(2, h.validations.size(), "A late success must not fill the replacement queue");
+            assertEquals(h.validations.get(1).getX(), h.take().getX());
+        }
+    }
+
+    @Test
+    void hungRefillDoesNotBlockLocalOrCrossServerSearches() throws Exception {
+        try (Harness h = new Harness(1)) {
+            h.installNormal();
+            final CompletableFuture<Optional<Location>> pending = new CompletableFuture<>();
+            h.validator = location -> pending;
+            h.fill(1);
+            h.validator = location -> CompletableFuture.completedFuture(Optional.of(location));
+            assertNotNull(h.take());
+            assertTrue(h.engine.getCrossServerPosition(h.world).get(1, TimeUnit.SECONDS).isPresent());
+            h.fill(10);
+            assertEquals(3, h.validations.size());
+            pending.completeExceptionally(new IllegalStateException("load failed"));
+            h.fill(2);
+            assertEquals(4, h.validations.size());
+        }
+    }
+
+    @Test
+    void rejectedWorldBacksOffWithoutStarvingHealthyWorlds() throws Exception {
+        try (Harness h = new Harness(10)) {
+            h.worlds = List.of(h.world, World.from("healthy"));
+            h.generation = world -> CompletableFuture.completedFuture(world.equals(h.world)
+                    ? Optional.empty() : Optional.of(h.position(world, h.generations.get())));
+            h.fill(7);
+            assertEquals(List.of("world", "healthy", "healthy", "world", "healthy", "healthy", "healthy"),
+                    h.generatedWorlds.stream().map(World::getName).toList());
+        }
+    }
+
+    @Test
+    void diagnosticsIdentifySourcesAndFloorNegativeChunkCoordinates() throws Exception {
+        try (Harness h = new Harness(2)) {
+            h.fill(1);
+            h.take();
+            assertTrue(h.logs.isEmpty());
+            set(h.settings.getRtp(), "diagnostics", true);
+            h.generation = world -> CompletableFuture.completedFuture(Optional.of(
+                    Position.at(-0.1, 65, -16.01, world, "survival")));
+            h.fill(1);
+            assertTrue(h.engine.getCrossServerPosition(h.world).join().isPresent());
+            assertTrue(h.logs.stream().anyMatch(line -> line.contains("source=CROSS_SERVER mode=recheck")
+                    && line.contains("world=world attempt=1 chunk=(-1,-2)") && line.contains("event=success")));
+            assertTrue(h.logs.stream().anyMatch(line -> line.contains("source=REFILL")));
+            h.take();
+            assertTrue(h.logs.stream().anyMatch(line -> line.contains("source=LOCAL mode=generate")));
+        }
+    }
+
+    @Test
+    void foregroundTimeoutFinishesWithoutRetryingLateValidation() throws Exception {
+        try (Harness h = new Harness(1)) {
+            h.engine.close();
+            h.engine = new QueuedRandomTeleportEngine(h.plugin, new NormalDistributionEngine(h.plugin), 100);
+            final CompletableFuture<Optional<Location>> pending = new CompletableFuture<>();
+            h.validator = location -> pending;
+            assertTrue(h.engine.getCrossServerPosition(h.world).get(5, TimeUnit.SECONDS).isEmpty());
+            assertFalse(pending.isDone());
+            pending.complete(Optional.empty());
+            assertEquals(1, h.validations.size());
+        }
+    }
+
+    @Test
     void fillsWithoutPlayersAndStopsAtCapacity() throws Exception {
         try (Harness h = new Harness(3)) {
             h.fill(10);
@@ -239,6 +365,8 @@ class QueuedRandomTeleportTests {
         final Settings settings;
         final World world = World.from("world");
         final AtomicInteger generations = new AtomicInteger();
+        final CompletableFuture<String> warning = new CompletableFuture<>();
+        final List<String> logs = new CopyOnWriteArrayList<>();
         final List<Location> validations = new CopyOnWriteArrayList<>();
         final List<World> generatedWorlds = new CopyOnWriteArrayList<>();
         final HuskHomes plugin;
@@ -249,6 +377,9 @@ class QueuedRandomTeleportTests {
                 CompletableFuture.completedFuture(Optional.of(location));
         QueuedRandomTeleportEngine engine;
         Runnable tick = () -> { };
+        boolean deferRefresh;
+        int refreshSubmissions;
+        int refreshCancellations;
 
         Harness(int size) throws Exception {
             final var constructor = Settings.class.getDeclaredConstructor();
@@ -269,15 +400,35 @@ class QueuedRandomTeleportTests {
                             yield validator.apply(location);
                         }
                         case "getRepeatingTask" -> new Task.Repeating((HuskHomes) proxy, (Runnable) args[0], 20L) {
-                            @Override public void run() { tick = () -> { if (!cancelled) runnable.run(); }; }
+                            @Override public void run() {
+                                assertFalse(Thread.holdsLock(engine));
+                                tick = () -> { if (!cancelled) runnable.run(); };
+                            }
+                            @Override public void cancel() {
+                                assertFalse(Thread.holdsLock(engine));
+                                super.cancel();
+                            }
                         };
                         case "getSyncTask" -> new Task.Sync((HuskHomes) proxy, (Runnable) args[0], 1L) {
-                            @Override public void run() { if (!cancelled) runnable.run(); }
+                            @Override public void run() {
+                                assertFalse(Thread.holdsLock(engine));
+                                refreshSubmissions++;
+                                if (!cancelled && !deferRefresh) runnable.run();
+                            }
+                            @Override public void cancel() {
+                                assertFalse(Thread.holdsLock(engine));
+                                refreshCancellations++;
+                                super.cancel();
+                            }
                         };
                         case "getAsyncTask" -> new Task.Async((HuskHomes) proxy, (Runnable) args[0], 0L) {
                             @Override public void run() { if (!cancelled) runnable.run(); }
                         };
-                        case "log" -> null;
+                        case "log" -> {
+                            logs.add((String) args[1]);
+                            if (args[0] == java.util.logging.Level.WARNING) warning.complete((String) args[1]);
+                            yield null;
+                        }
                         default -> {
                             if (method.isDefault()) yield InvocationHandler.invokeDefault(proxy, method, args);
                             throw new UnsupportedOperationException(method.getName());
@@ -294,6 +445,12 @@ class QueuedRandomTeleportTests {
                     return generation.apply(world);
                 }
             });
+            engine.start();
+        }
+
+        void installNormal() {
+            engine.close();
+            engine = new QueuedRandomTeleportEngine(plugin, new NormalDistributionEngine(plugin));
             engine.start();
         }
 

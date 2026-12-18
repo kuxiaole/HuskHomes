@@ -76,6 +76,7 @@ the destination server has no players. Add or adjust these settings under the ex
 
 ```yaml
 rtp:
+  diagnostics: false
   queue:
     enabled: true
     size: 32
@@ -101,6 +102,12 @@ Preparation can load or generate chunks gradually. Candidates do not keep chunks
 cache hit can still need chunk loading and safety checks, as well as the normal proxy transfer.
 Set queue.enabled to false to disable preparation. Custom replacement RTP engines keep control
 of their own behavior; requests with custom engine arguments bypass the built-in queue.
+
+A 30-second search timeout stops retries and discards late results. A background slot remains
+reserved while the server is still loading a chunk, including across built-in engine reloads.
+Repeated failures delay further refills for that world. Immediate local and cross-server requests
+use a separate path and can still run when background slots are busy.
+See [RTP diagnostics](docs/RTP-Diagnostics.md) for request tracing and operational limits.
 
 ## Dominion RTP Avoidance
 

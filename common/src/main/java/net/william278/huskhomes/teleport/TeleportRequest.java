@@ -30,6 +30,7 @@ import net.william278.huskhomes.user.OnlineUser;
 import org.jetbrains.annotations.NotNull;
 
 import java.time.Instant;
+import java.util.UUID;
 
 /**
  * Represents a request between players for one user to teleport to another, or vice versa.
@@ -42,6 +43,10 @@ public class TeleportRequest {
     @Expose
     @SerializedName("requester_name")
     private String requesterName;
+    // Optional for compatibility with older peers; integrations must not infer UUID from a name.
+    @Expose
+    @SerializedName("requester_uuid")
+    private UUID requesterUuid;
     @Expose
     @SerializedName("requester_position")
     private Position requesterPosition;
@@ -68,6 +73,7 @@ public class TeleportRequest {
      */
     public TeleportRequest(@NotNull OnlineUser requester, @NotNull TeleportRequest.Type type, final long expiryTime) {
         this.setRequesterName(requester.getName());
+        this.setRequesterUuid(requester.getUuid());
         this.setRequesterPosition(requester.getPosition());
         this.setType(type);
         this.setStatus(Status.PENDING);

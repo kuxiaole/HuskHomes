@@ -100,9 +100,9 @@ public final class NormalDistributionEngine extends RandomTeleportEngine {
      * @param world The world to generate the location in
      * @return A generated location
      */
-    private CompletableFuture<Optional<Location>> generateSafeLocation(@NotNull World world) {
+    private CompletableFuture<Optional<Location>> generateSafeLocation(@NotNull World world, RtpSearch search) {
         final Settings.RtpSettings.RtpRadius radius = plugin.getSettings().getRtp().getRegion(world);
-        return plugin.findSafeRtpLocation(generateLocation(
+        return search.check(generateLocation(
                 getCenterPoint(world), mean, standardDeviation,
                 radius.getMin(), radius.getMax()
         ));
@@ -142,34 +142,43 @@ public final class NormalDistributionEngine extends RandomTeleportEngine {
 
     @Override
     public CompletableFuture<Optional<Position>> getRandomPosition(@NotNull World world, @NotNull String[] args) {
-        final CompletableFuture<Optional<Position>> result = new CompletableFuture<>();
+        final RtpSearch search = new RtpSearch(plugin, world, RtpSearch.Source.LOCAL, false);
+        final var result = search.response;
         requests.add(result);
         result.whenComplete((position, error) -> requests.remove(result));
-        attempt(world, Math.max(1, maxAttempts), result);
+        attempt(world, Math.max(1, maxAttempts), search, result);
         return result;
     }
 
-    private void attempt(World world, long remaining, CompletableFuture<Optional<Position>> result) {
-        if (closed || result.isDone() || remaining <= 0) {
+    @Override
+    CompletableFuture<Optional<Position>> generate(World world, String[] args, RtpSearch search) {
+        // Only the queue's response has a deadline. This future drains the current attempt even on reload.
+        final CompletableFuture<Optional<Position>> result = new CompletableFuture<>();
+        attempt(world, Math.max(1, maxAttempts), search, result);
+        return result;
+    }
+
+    private void attempt(World world, long remaining, RtpSearch search, CompletableFuture<Optional<Position>> result) {
+        if (closed || !search.active() || remaining <= 0) {
             result.complete(Optional.empty());
             return;
         }
         try {
             plugin.runAsync(() -> {
-                if (closed || result.isDone()) {
+                if (closed || !search.active()) {
                     result.complete(Optional.empty());
                     return;
                 }
                 try {
-                    generateSafeLocation(world).whenComplete((location, error) -> {
-                        if (closed || result.isDone()) {
+                    generateSafeLocation(world, search).whenComplete((location, error) -> {
+                        if (closed || !search.active()) {
                             result.complete(Optional.empty());
                         } else if (error != null) {
                             result.completeExceptionally(error);
                         } else if (location.isPresent()) {
                             result.complete(location.map(p -> Position.at(p, plugin.getServerName())));
                         } else {
-                            attempt(world, remaining - 1, result);
+                            attempt(world, remaining - 1, search, result);
                         }
                     });
                 } catch (Exception e) {

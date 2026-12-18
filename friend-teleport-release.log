@@ -1,0 +1,85 @@
+WARNING: A restricted method in java.lang.System has been called
+WARNING: java.lang.System::load has been called by net.rubygrapefruit.platform.internal.NativeLibraryLoader in an unnamed module (file:/C:/Users/xiaole/.gradle/wrapper/dists/gradle-9.4.1-bin/arn2x92ynaizyzdaamcbpbhtj/gradle-9.4.1/lib/native-platform-0.22-milestone-29.jar)
+WARNING: Use --enable-native-access=ALL-UNNAMED to avoid a warning for callers in this module
+WARNING: Restricted methods will be blocked in a future release unless native access is enabled
+
+Configuration on demand is an incubating feature.
+
+> Configure project :
+Building HuskHomes 4.11-a6fce4b-indev by William278
+
+> Task :paper:processResources
+> Task :paper:processTestResources NO-SOURCE
+> Task :bukkit:processResources
+> Task :bukkit:sourcesJar UP-TO-DATE
+> Task :bukkit:processTestResources UP-TO-DATE
+> Task :common:compileJava
+> Task :common:processResources
+> Task :common:classes
+
+> Task :common:javadoc
+D:\vibe coding\huskhomes\common\src\main\java\net\william278\huskhomes\api\BaseHuskHomesAPI.java:821: ����: δ֪��ǡ���ע���Ķ��Ʊ�ǣ�
+     * @apiNote This method was updated in version 4.6.3 to support the new Cross-Server RTP function,
+       ^
+D:\vibe coding\huskhomes\common\src\main\java\net\william278\huskhomes\api\BaseHuskHomesAPI.java:851: ����: δ֪��ǡ���ע���Ķ��Ʊ�ǣ�
+     * @apiNote This method was updated in version 4.6.3 to support the new Cross-Server RTP function,
+       ^
+D:\vibe coding\huskhomes\common\src\main\java\net\william278\huskhomes\api\BaseHuskHomesAPI.java:922: ����: δ֪��ǡ���ע���Ķ��Ʊ�ǣ�
+     * @apiNote Returns Adventure {@link Component}s parsed via MiniMessage
+       ^
+D:\vibe coding\huskhomes\common\src\main\java\net\william278\huskhomes\database\Database.java:357: ����: δ֪��ǡ���ע���Ķ��Ʊ�ǣ�
+     * @apiNote Whether lookup is case-sensitive is determined by the {@code general.case_insensitive_names} setting
+       ^
+D:\vibe coding\huskhomes\common\src\main\java\net\william278\huskhomes\database\Database.java:383: ����: δ֪��ǡ���ע���Ķ��Ʊ�ǣ�
+     * @apiNote Whether lookup is case-sensitive is determined by the {@code general.case_insensitive_names} setting
+       ^
+D:\vibe coding\huskhomes\common\src\main\java\net\william278\huskhomes\database\Database.java:412: ����: δ֪��ǡ���ע���Ķ��Ʊ�ǣ�
+     * @apiNote Whether lookup is case-insensitive is determined by the {@code general.case_insensitive_names} setting
+       ^
+D:\vibe coding\huskhomes\common\src\main\java\net\william278\huskhomes\user\OnlineUser.java:155: ����: δ֪��ǡ���ע���Ķ��Ʊ�ǣ�
+     * @implNote If the key is invalid, it will be substituted with {@code minecraft:block.note_block.banjo}
+       ^
+D:\vibe coding\huskhomes\common\src\main\java\net\william278\huskhomes\network\PluginMessageBroker.java:41: ����: δ֪��ǡ���ע���Ķ��Ʊ�ǣ�
+     * @implNote Technically, the effective identifier of this channel is {@code bungeecord:main},  but Spigot remaps
+       ^
+
+> Task :bukkit:compileJava UP-TO-DATE
+> Task :bukkit:classes
+> Task :bukkit:compileTestJava UP-TO-DATE
+
+> Task :common:javadoc
+8 ������
+
+> Task :common:javadocJar UP-TO-DATE
+> Task :common:sourcesJar
+> Task :common:shadowJar UP-TO-DATE
+> Task :common:jar UP-TO-DATE
+> Task :common:compileTestJava UP-TO-DATE
+> Task :common:processTestResources NO-SOURCE
+> Task :common:testClasses UP-TO-DATE
+> Task :common:test UP-TO-DATE
+> Task :bukkit:javadoc
+> Task :bukkit:javadocJar UP-TO-DATE
+> Task :bukkit:shadowJar
+> Task :bukkit:jar
+> Task :bukkit:testClasses UP-TO-DATE
+> Task :paper:compileJava UP-TO-DATE
+> Task :paper:classes
+> Task :paper:compileTestJava UP-TO-DATE
+> Task :paper:shadowJar
+> Task :paper:testClasses UP-TO-DATE
+> Task :paper:test
+OpenJDK 64-Bit Server VM warning: Sharing is only supported for boot loader classes because bootstrap classpath has been appended
+> Task :bukkit:test
+
+[Incubating] Problems report is available at: file:///D:/vibe%20coding/huskhomes/build/reports/problems/problems-report.html
+
+Deprecated Gradle features were used in this build, making it incompatible with Gradle 10.
+
+You can use '--warning-mode all' to show the individual deprecation warnings and determine if they come from your own scripts or plugins.
+
+For more on this, please refer to https://docs.gradle.org/9.4.1/userguide/command_line_interface.html#sec:command_line_warnings in the Gradle documentation.
+
+BUILD SUCCESSFUL in 1m 28s
+24 actionable tasks: 12 executed, 12 up-to-date
+Consider enabling configuration cache to speed up this build: https://docs.gradle.org/9.4.1/userguide/configuration_cache_enabling.html

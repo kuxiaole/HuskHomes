@@ -25,8 +25,8 @@ import net.william278.huskhomes.position.Position;
 import net.william278.huskhomes.position.Warp;
 import net.william278.huskhomes.position.World;
 import net.william278.huskhomes.teleport.Teleport;
+import net.william278.huskhomes.teleport.TeleportRequest;
 import net.william278.huskhomes.user.OnlineUser;
-import net.william278.huskhomes.user.User;
 import net.william278.huskhomes.util.TransactionResolver;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -43,11 +43,11 @@ public interface MessageHandler {
             return;
         }
 
-        Message.builder()
+        getPlugin().runSync(() -> Message.builder()
                 .type(Message.MessageType.UPDATE_USER_LIST)
-                .payload(Payload.userList(getPlugin().getOnlineUsers().stream().map(online -> (User) online).toList()))
+                .payload(Payload.userList(getPlugin().getLocalUserList()))
                 .target(message.getSourceServer(), Message.TargetType.SERVER).build()
-                .send(getBroker(), receiver);
+                .send(getBroker(), receiver));
     }
 
     // Handle inbound user list updates (returned from requests)
@@ -85,10 +85,19 @@ public interface MessageHandler {
     }
 
     default void handleTeleportRequest(@NotNull Message message, @NotNull OnlineUser receiver) {
-        message.getPayload().getTeleportRequest().ifPresent(
-                (request) -> getPlugin().getManager().requests()
-                        .sendLocalTeleportRequest(request, receiver)
-        );
+        message.getPayload().getTeleportRequest().ifPresent(request -> {
+            getPlugin().getManager().requests().sendLocalTeleportRequest(request, receiver);
+
+            // Match local behavior for vanished users without replying to /tpaall once per recipient.
+            if (request.getStatus() == TeleportRequest.Status.IGNORED && receiver.isVanished()
+                    && !message.getTarget().equals(Message.TARGET_ALL)) {
+                Message.builder()
+                        .type(Message.MessageType.TELEPORT_REQUEST_RESPONSE)
+                        .payload(Payload.teleportRequest(request))
+                        .target(request.getRequesterName(), Message.TargetType.PLAYER)
+                        .build().send(getBroker(), receiver);
+            }
+        });
     }
 
     default void handleTeleportRequestResponse(@NotNull Message message, @NotNull OnlineUser receiver) {
@@ -124,19 +133,19 @@ public interface MessageHandler {
     }
 
     default void handleRtpRequestLocation(@NotNull Message message) {
-        final Optional<World> requested = message.getPayload().getString()
-                .or(() -> message.getPayload().getWorld().map(World::getName)).flatMap(
-                name -> getPlugin().getWorlds().stream().filter(w -> w.getName().equalsIgnoreCase(name)).findFirst());
-        requested.map(world -> getPlugin().getRandomTeleportEngine().getRandomPosition(world, new String[0]))
-                .orElse(CompletableFuture.completedFuture(Optional.empty()))
-                .thenAccept(
-                        (teleport) -> Message.builder()
-                                .type(Message.MessageType.RTP_LOCATION)
-                                .target(message.getSender(), Message.TargetType.PLAYER)
-                                .payload(Payload.position(teleport.orElse(null)))
-                                .build().send(getBroker(), null)
-                );
-
+        // The Redis subscription thread does not own the server's world list.
+        getPlugin().runSync(() -> {
+            final Optional<World> requested = message.getPayload().getString()
+                    .or(() -> message.getPayload().getWorld().map(World::getName)).flatMap(
+                    name -> getPlugin().getWorlds().stream().filter(w -> w.getName().equalsIgnoreCase(name)).findFirst());
+            requested.map(world -> getPlugin().getRandomTeleportEngine().getCrossServerPosition(world))
+                    .orElse(CompletableFuture.completedFuture(Optional.empty()))
+                    .thenAccept(teleport -> Message.builder()
+                            .type(Message.MessageType.RTP_LOCATION)
+                            .target(message.getSender(), Message.TargetType.PLAYER)
+                            .payload(Payload.position(teleport.orElse(null)))
+                            .build().send(getBroker(), null));
+        });
     }
 
     default void handleRtpLocation(@NotNull Message message, @NotNull OnlineUser receiver) {

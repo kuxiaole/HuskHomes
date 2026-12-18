@@ -22,11 +22,17 @@ package net.william278.huskhomes.event;
 import net.william278.huskhomes.teleport.TeleportRequest;
 import net.william278.huskhomes.user.OnlineUser;
 import org.jetbrains.annotations.NotNull;
+import java.util.concurrent.CompletableFuture;
 
 public interface IReceiveTeleportRequestEvent extends ITeleportRequestEvent {
 
     @NotNull
     OnlineUser getRecipient();
+
+    /** Optional asynchronous, per-request consent. False, failure or timeout retains normal TPA. */
+    default CompletableFuture<Boolean> getAutoAcceptDecision() {
+        return CompletableFuture.completedFuture(false);
+    }
 
     default boolean isIgnored() {
         return getRequest().getStatus() == TeleportRequest.Status.IGNORED;

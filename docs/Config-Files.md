@@ -150,6 +150,8 @@ cross_server:
     warp_name: Spawn
   # Whether player respawn positions should work cross-server. Docs: https://william278.net/docs/huskhomes/global-respawning/
   global_respawning: false
+  # How often to re-send this server's player list when vanish status changes (seconds; 0 disables).
+  user_list_refresh_seconds: 10
 # Random teleport (/rtp) settings.
 rtp:
   # Radial region around the /spawn position where players CAN be randomly teleported.

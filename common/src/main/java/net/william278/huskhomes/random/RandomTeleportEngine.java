@@ -34,7 +34,7 @@ public abstract class RandomTeleportEngine implements AutoCloseable {
 
     protected final HuskHomes plugin;
     public final String name;
-    public long maxAttempts = 12;
+    public volatile long maxAttempts = 12;
 
     /**
      * Constructor for a random teleport engine.
@@ -93,5 +93,18 @@ public abstract class RandomTeleportEngine implements AutoCloseable {
      */
     public abstract CompletableFuture<Optional<Position>> getRandomPosition(@NotNull World world,
                                                                             @NotNull String[] args);
+
+    /** Destination-side request. Third-party engines retain their existing entry point. */
+    public CompletableFuture<Optional<Position>> getCrossServerPosition(@NotNull World world) {
+        return getRandomPosition(world, new String[0]);
+    }
+
+    CompletableFuture<Optional<Position>> generate(World world, String[] args, RtpSearch search) {
+        final var work = getRandomPosition(world, args);
+        search.onFinish(() -> {
+            if (search.response.isCancelled()) work.cancel(false);
+        });
+        return work;
+    }
 
 }

@@ -1,0 +1,51 @@
+WARNING: A restricted method in java.lang.System has been called
+WARNING: java.lang.System::load has been called by net.rubygrapefruit.platform.internal.NativeLibraryLoader in an unnamed module (file:/C:/Users/xiaole/.gradle/wrapper/dists/gradle-9.4.1-bin/arn2x92ynaizyzdaamcbpbhtj/gradle-9.4.1/lib/native-platform-0.22-milestone-29.jar)
+WARNING: Use --enable-native-access=ALL-UNNAMED to avoid a warning for callers in this module
+WARNING: Restricted methods will be blocked in a future release unless native access is enabled
+
+Configuration on demand is an incubating feature.
+
+> Configure project :
+Building HuskHomes 4.11-a6fce4b-indev by William278
+
+> Task :paper:processResources UP-TO-DATE
+> Task :bukkit:processResources UP-TO-DATE
+> Task :paper:processTestResources NO-SOURCE
+> Task :bukkit:sourcesJar UP-TO-DATE
+> Task :bukkit:processTestResources UP-TO-DATE
+> Task :common:compileJava UP-TO-DATE
+> Task :common:processResources UP-TO-DATE
+> Task :common:classes UP-TO-DATE
+> Task :common:javadoc UP-TO-DATE
+> Task :common:javadocJar UP-TO-DATE
+> Task :common:sourcesJar UP-TO-DATE
+> Task :common:shadowJar UP-TO-DATE
+> Task :common:jar UP-TO-DATE
+> Task :bukkit:compileJava UP-TO-DATE
+> Task :bukkit:classes UP-TO-DATE
+> Task :bukkit:compileTestJava
+> Task :bukkit:javadoc UP-TO-DATE
+> Task :bukkit:javadocJar UP-TO-DATE
+> Task :bukkit:shadowJar
+> Task :bukkit:jar UP-TO-DATE
+> Task :bukkit:testClasses
+> Task :paper:compileJava UP-TO-DATE
+> Task :paper:classes UP-TO-DATE
+> Task :paper:compileTestJava UP-TO-DATE
+> Task :paper:shadowJar UP-TO-DATE
+> Task :paper:testClasses UP-TO-DATE
+> Task :paper:test UP-TO-DATE
+OpenJDK 64-Bit Server VM warning: Sharing is only supported for boot loader classes because bootstrap classpath has been appended
+> Task :bukkit:test
+
+[Incubating] Problems report is available at: file:///D:/vibe%20coding/huskhomes/build/reports/problems/problems-report.html
+
+Deprecated Gradle features were used in this build, making it incompatible with Gradle 10.
+
+You can use '--warning-mode all' to show the individual deprecation warnings and determine if they come from your own scripts or plugins.
+
+For more on this, please refer to https://docs.gradle.org/9.4.1/userguide/command_line_interface.html#sec:command_line_warnings in the Gradle documentation.
+
+BUILD SUCCESSFUL in 21s
+22 actionable tasks: 3 executed, 19 up-to-date
+Consider enabling configuration cache to speed up this build: https://docs.gradle.org/9.4.1/userguide/configuration_cache_enabling.html

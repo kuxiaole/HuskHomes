@@ -62,6 +62,11 @@ public interface HuskHomes extends Task.Supplier, EventDispatcher, SavePositionP
 
     int BSTATS_BUKKIT_PLUGIN_ID = 8430;
 
+    default java.util.concurrent.CompletionStage<Boolean> guildLanding(
+            java.util.UUID player, net.william278.huskhomes.position.Position target) {
+        return java.util.concurrent.CompletableFuture.completedFuture(false);
+    }
+
     /**
      * Load plugin systems.
      *

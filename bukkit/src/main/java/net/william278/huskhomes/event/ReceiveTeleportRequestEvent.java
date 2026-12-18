@@ -24,6 +24,8 @@ import net.william278.huskhomes.user.OnlineUser;
 import org.bukkit.event.Event;
 import org.bukkit.event.HandlerList;
 import org.jetbrains.annotations.NotNull;
+import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
 
 public class ReceiveTeleportRequestEvent extends Event implements IReceiveTeleportRequestEvent, Cancellable {
 
@@ -32,6 +34,17 @@ public class ReceiveTeleportRequestEvent extends Event implements IReceiveTelepo
     private final TeleportRequest request;
     private final OnlineUser recipient;
     private boolean cancelled;
+    private CompletableFuture<Boolean> autoAcceptDecision = CompletableFuture.completedFuture(false);
+
+    @Override
+    public CompletableFuture<Boolean> getAutoAcceptDecision() {
+        return autoAcceptDecision;
+    }
+
+    /** Set during event dispatch. Does not bypass cancellation, expiry, cost or warmup checks. */
+    public void setAutoAcceptDecision(CompletableFuture<Boolean> decision) {
+        autoAcceptDecision = Objects.requireNonNull(decision);
+    }
 
     public ReceiveTeleportRequestEvent(@NotNull OnlineUser recipient, @NotNull TeleportRequest teleport) {
         this.request = teleport;

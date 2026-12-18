@@ -16,7 +16,6 @@ import org.jetbrains.annotations.NotNull;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
-import java.util.function.Supplier;
 import java.util.logging.Level;
 
 /** Server-local candidates shared by commands, Redis requests, and inbound RTP continuations. */
@@ -28,19 +27,27 @@ public final class QueuedRandomTeleportEngine extends RandomTeleportEngine {
     private final int concurrency;
     private final long interval;
     private final long maxAgeNanos;
-    // All mutable queue state is protected by this engine's monitor; no IO is awaited under it.
+    private final long timeoutMillis;
+    // Only UUIDs survive a built-in engine reload. Synchronize reservations across both engines.
+    private final Set<UUID> inFlight;
+    // All other mutable queue state is protected by this engine's monitor.
     private final Map<UUID, WorldQueue> queues = new LinkedHashMap<>();
-    private final Set<CompletableFuture<?>> requests = new HashSet<>();
+    private final Set<RtpSearch> requests = new HashSet<>();
     private Task.Repeating refillTask;
     private Task.Sync refreshTask;
-    private boolean refreshPending;
-    private boolean closed;
-    private int generating;
+    private volatile boolean closed;
     private int nextWorld;
 
     public QueuedRandomTeleportEngine(@NotNull HuskHomes plugin, @NotNull RandomTeleportEngine generator) {
+        this(plugin, generator, TimeUnit.SECONDS.toMillis(30));
+    }
+
+    QueuedRandomTeleportEngine(HuskHomes plugin, RandomTeleportEngine generator, long timeoutMillis) {
         super(plugin, generator.getName() + " (Queued)");
         this.generator = generator;
+        this.timeoutMillis = timeoutMillis;
+        inFlight = plugin.getRandomTeleportEngine() instanceof QueuedRandomTeleportEngine previous
+                ? previous.inFlight : new HashSet<>();
         maxAttempts = generator.maxAttempts;
         final Settings.RtpSettings.QueueSettings settings = plugin.getSettings().getRtp().getQueue();
         enabled = settings.isEnabled();
@@ -51,43 +58,45 @@ public final class QueuedRandomTeleportEngine extends RandomTeleportEngine {
     }
 
     @Override
-    public synchronized void start() {
-        if (!closed && enabled && refillTask == null) {
-            refillTask = plugin.getRepeatingTask(this::scheduleRefill, interval);
-            refillTask.run();
+    public void start() {
+        if (!enabled || closed) return;
+        final Task.Repeating task = plugin.getRepeatingTask(this::scheduleRefill, interval);
+        synchronized (this) {
+            if (closed || refillTask != null) return;
+            refillTask = task;
         }
+        task.run();
     }
 
-    private synchronized void scheduleRefill() {
-        if (closed || refreshPending) {
-            return;
-        }
-        refreshPending = true;
-        // Enumerate loaded worlds on the global scheduler. Chunk work uses the platform's region path.
-        try {
-            refreshTask = plugin.getSyncTask(() -> {
-                try {
-                    refill(plugin.getWorlds());
-                } finally {
-                    synchronized (this) {
-                        refreshPending = false;
-                        refreshTask = null;
-                    }
+    private void scheduleRefill() {
+        final Task.Sync task = plugin.getSyncTask(() -> {
+            try {
+                if (!closed) refill(plugin.getWorlds());
+            } finally {
+                synchronized (this) {
+                    refreshTask = null;
                 }
-            }, null, 1L);
-            refreshTask.run();
-        } catch (RuntimeException error) {
-            refreshPending = false;
-            if (refreshTask != null) {
-                refreshTask.cancel();
-                refreshTask = null;
             }
+        }, null, 1L);
+        synchronized (this) {
+            if (closed || refreshTask != null) return;
+            refreshTask = task;
+        }
+        // A scheduler can hold its own lock while running a callback which enters this engine.
+        try {
+            task.run();
+        } catch (RuntimeException error) {
+            synchronized (this) {
+                if (refreshTask == task) refreshTask = null;
+            }
+            task.cancel();
             plugin.log(Level.WARNING, "Failed to schedule RTP candidate refill", error);
         }
     }
 
     private void refill(List<World> worlds) {
         final List<WorldQueue> selected = new ArrayList<>();
+        final List<RtpSearch> stale = new ArrayList<>();
         synchronized (this) {
             if (closed) {
                 return;
@@ -101,100 +110,149 @@ public final class QueuedRandomTeleportEngine extends RandomTeleportEngine {
                 final Location center = getCenterPoint(world);
                 final WorldQueue previous = queues.get(world.getUuid());
                 if (previous == null || !previous.matches(center)) {
+                    if (previous != null && previous.search != null) stale.add(previous.search);
                     queues.put(world.getUuid(), new WorldQueue(world, center));
                 }
             }
-            queues.keySet().retainAll(loaded);
+            queues.values().removeIf(queue -> {
+                if (loaded.contains(queue.world.getUuid())) return false;
+                if (queue.search != null) stale.add(queue.search);
+                return true;
+            });
             final List<WorldQueue> available = new ArrayList<>(queues.values());
-            for (int i = 0; i < available.size() && generating < concurrency; i++) {
-                final WorldQueue queue = available.get(Math.floorMod(nextWorld++, available.size()));
-                discardExpired(queue);
-                if (!queue.generating && queue.candidates.size() < capacity) {
-                    queue.generating = true;
-                    generating++;
-                    selected.add(queue);
+            synchronized (inFlight) {
+                for (int i = 0; i < available.size() && inFlight.size() < concurrency; i++) {
+                    final WorldQueue queue = available.get(Math.floorMod(nextWorld++, available.size()));
+                    discardExpired(queue);
+                    if (queue.skipPasses > 0) {
+                        queue.skipPasses--;
+                    } else if (queue.candidates.size() < capacity && inFlight.add(queue.world.getUuid())) {
+                        queue.search = new RtpSearch(plugin, queue.world, RtpSearch.Source.REFILL, false);
+                        selected.add(queue);
+                    }
                 }
             }
         }
+        stale.forEach(search -> search.response.cancel(false));
         for (WorldQueue queue : selected) {
-            track(() -> generate(queue.world, new String[0]))
-                    .whenComplete((position, error) -> {
-                        synchronized (this) {
-                            generating--;
-                            queue.generating = false;
-                            if (closed || queues.get(queue.world.getUuid()) != queue) {
-                                return;
-                            }
-                            if (error != null) {
-                                if (!queue.warned) {
-                                    plugin.log(Level.WARNING, "Failed to refill RTP candidates for "
-                                            + queue.world.getName(), error);
-                                    queue.warned = true;
-                                }
-                                return;
-                            }
-                            position.filter(p -> p.getWorld().equals(queue.world))
-                                    .filter(p -> p.getServer().equals(plugin.getServerName()))
-                                    .ifPresent(p -> {
-                                        queue.warned = false;
-                                        final Candidate candidate = new Candidate(p.getX(), p.getY(), p.getZ(), System.nanoTime());
-                                        if (queue.candidates.size() < capacity && queue.candidates.stream().noneMatch(
-                                                existing -> existing.x == candidate.x && existing.z == candidate.z)) {
-                                            queue.candidates.addLast(candidate);
-                                        }
-                                    });
-                        }
-                    });
+            final RtpSearch search = queue.search;
+            search.response.whenComplete((position, error) -> finishRefill(queue, search, position, error));
+            // A timeout only completes the response. Release the reservation on the real work's completion.
+            startSearch(search, queue.world, new String[0], null).whenComplete((ignored, error) -> {
+                synchronized (this) {
+                    queue.search = null;
+                    synchronized (inFlight) {
+                        inFlight.remove(queue.world.getUuid());
+                    }
+                }
+            });
         }
+    }
+
+    private void finishRefill(WorldQueue queue, RtpSearch search, Optional<Position> position, Throwable error) {
+        synchronized (this) {
+            if (closed || queues.get(queue.world.getUuid()) != queue) return;
+            if (error == null && position.isPresent() && position.get().getWorld().equals(queue.world)
+                    && position.get().getServer().equals(plugin.getServerName())) {
+                queue.failures = 0;
+                queue.skipPasses = 0;
+                final Position p = position.get();
+                if (queue.candidates.size() < capacity && queue.candidates.stream().noneMatch(
+                        existing -> existing.x == p.getX() && existing.z == p.getZ())) {
+                    queue.candidates.addLast(new Candidate(p.getX(), p.getY(), p.getZ(), System.nanoTime()));
+                }
+                return;
+            }
+            queue.skipPasses = 1 << Math.min(queue.failures++, 5);
+            if (error == null || (queue.failures > 1 && queue.failures % 10 != 0)) return;
+        }
+        plugin.log(Level.WARNING, "Failed to refill RTP candidates for " + queue.world.getName()
+                + " " + search.details(), error);
     }
 
     @Override
     public CompletableFuture<Optional<Position>> getRandomPosition(@NotNull World world, @NotNull String[] args) {
-        return this.<Position>track(() -> {
-            if (plugin.getSettings().getRtp().isWorldRtpRestricted(world)) {
-                return CompletableFuture.completedFuture(Optional.empty());
-            }
-            final Candidate candidate = enabled && args.length == 0 ? poll(world) : null;
-            if (candidate == null) {
-                return generate(world, args);
-            }
-            // Reserve by removing before any asynchronous work; never hand the same entry to two requests.
-            return track(() -> plugin.findSafeRtpLocation(Location.at(candidate.x, candidate.y, candidate.z, world))
-                    .orTimeout(30, TimeUnit.SECONDS))
-                    .handle((location, error) -> error == null ? location : Optional.<Location>empty())
-                    .thenCompose(location -> location.isPresent()
-                            ? CompletableFuture.completedFuture(location.map(p -> Position.at(p, plugin.getServerName())))
-                            : track(() -> generate(world, args)));
-        }).handle((position, error) -> {
-            synchronized (this) {
-                if (closed) {
-                    return Optional.empty();
-                }
-                if (error != null) {
-                    plugin.log(Level.WARNING, "Failed to find an RTP location in " + world.getName(), error);
-                    return Optional.empty();
-                }
-                return position;
-            }
+        return request(world, args, RtpSearch.Source.LOCAL);
+    }
+
+    @Override
+    public CompletableFuture<Optional<Position>> getCrossServerPosition(@NotNull World world) {
+        return request(world, new String[0], RtpSearch.Source.CROSS_SERVER);
+    }
+
+    private CompletableFuture<Optional<Position>> request(World world, String[] args, RtpSearch.Source source) {
+        if (plugin.getSettings().getRtp().isWorldRtpRestricted(world)) {
+            return CompletableFuture.completedFuture(Optional.empty());
+        }
+        final Candidate candidate = enabled && args.length == 0 ? poll(world) : null;
+        if (candidate == null) return fresh(world, args, source);
+        final RtpSearch search = new RtpSearch(plugin, world, source, true);
+        startSearch(search, world, args, candidate);
+        return search.response.handle((position, error) -> error == null ? position : Optional.<Position>empty())
+                .thenCompose(position -> {
+                    if (closed) return CompletableFuture.completedFuture(Optional.empty());
+                    return position.isPresent() ? CompletableFuture.completedFuture(position) : fresh(world, args, source);
+                });
+    }
+
+    private CompletableFuture<Optional<Position>> fresh(World world, String[] args, RtpSearch.Source source) {
+        final RtpSearch search = new RtpSearch(plugin, world, source, false);
+        startSearch(search, world, args, null);
+        return search.response.handle((position, error) -> {
+            if (closed) return Optional.empty();
+            if (error == null) return position;
+            plugin.log(Level.WARNING, "Failed to find an RTP location in " + world.getName()
+                    + " " + search.details(), error);
+            return Optional.empty();
         });
     }
 
-    private CompletableFuture<Optional<Position>> generate(World world, String[] args) {
-        generator.maxAttempts = maxAttempts;
-        return generator.getRandomPosition(world, args).orTimeout(30, TimeUnit.SECONDS);
+    private CompletableFuture<Optional<Position>> startSearch(RtpSearch search, World world, String[] args,
+                                                               Candidate candidate) {
+        synchronized (this) {
+            if (!closed) requests.add(search);
+        }
+        search.onFinish(() -> {
+            synchronized (this) {
+                requests.remove(search);
+            }
+        });
+        if (closed || !search.active()) {
+            search.response.cancel(false);
+            return search.response;
+        }
+        search.response.orTimeout(timeoutMillis, TimeUnit.MILLISECONDS);
+        try {
+            generator.maxAttempts = maxAttempts;
+            final CompletableFuture<Optional<Position>> work = candidate == null
+                    ? generator.generate(world, args, search)
+                    : search.check(Location.at(candidate.x, candidate.y, candidate.z, world))
+                    .thenApply(result -> result.map(p -> Position.at(p, plugin.getServerName())));
+            return work.whenComplete((position, error) -> {
+                final boolean accepted = error == null ? search.response.complete(position)
+                        : search.response.completeExceptionally(error);
+                if (!accepted) search.completed("work", error);
+            });
+        } catch (Exception e) {
+            search.response.completeExceptionally(e);
+            return search.response;
+        }
     }
 
-    private synchronized Candidate poll(World world) {
-        final WorldQueue queue = queues.get(world.getUuid());
-        if (queue == null) {
-            return null;
-        }
-        if (!queue.matches(getCenterPoint(world))) {
+    private Candidate poll(World world) {
+        final RtpSearch stale;
+        synchronized (this) {
+            final WorldQueue queue = queues.get(world.getUuid());
+            if (queue == null) return null;
+            if (queue.matches(getCenterPoint(world))) {
+                discardExpired(queue);
+                return queue.candidates.pollFirst();
+            }
             queues.remove(world.getUuid());
-            return null;
+            stale = queue.search;
         }
-        discardExpired(queue);
-        return queue.candidates.pollFirst();
+        if (stale != null) stale.response.cancel(false);
+        return null;
     }
 
     private void discardExpired(WorldQueue queue) {
@@ -204,44 +262,27 @@ public final class QueuedRandomTeleportEngine extends RandomTeleportEngine {
         }
     }
 
-    private synchronized <T> CompletableFuture<Optional<T>> track(Supplier<CompletableFuture<Optional<T>>> action) {
-        if (closed) {
-            return CompletableFuture.completedFuture(Optional.empty());
-        }
-        final CompletableFuture<Optional<T>> future;
-        try {
-            future = action.get();
-        } catch (Exception e) {
-            return CompletableFuture.failedFuture(e);
-        }
-        requests.add(future);
-        future.whenComplete((result, error) -> {
-            synchronized (this) {
-                requests.remove(future);
-            }
-        });
-        return future;
-    }
-
     @Override
     public void close() {
-        final List<CompletableFuture<?>> pending;
+        final List<RtpSearch> pending;
+        final Task.Repeating timer;
+        final Task.Sync refresh;
         synchronized (this) {
             if (closed) {
                 return;
             }
             closed = true;
-            if (refillTask != null) {
-                refillTask.cancel();
-            }
-            if (refreshTask != null) {
-                refreshTask.cancel();
-            }
+            timer = refillTask;
+            refresh = refreshTask;
+            refillTask = null;
+            refreshTask = null;
             queues.clear();
             pending = new ArrayList<>(requests);
             requests.clear();
         }
-        pending.forEach(future -> future.cancel(false));
+        if (timer != null) timer.cancel();
+        if (refresh != null) refresh.cancel();
+        pending.forEach(search -> search.response.cancel(false));
         generator.close();
     }
 
@@ -253,8 +294,9 @@ public final class QueuedRandomTeleportEngine extends RandomTeleportEngine {
         private final long centerX;
         private final long centerZ;
         private final Deque<Candidate> candidates = new ArrayDeque<>();
-        private boolean generating;
-        private boolean warned;
+        private RtpSearch search;
+        private int failures;
+        private int skipPasses;
 
         private WorldQueue(World world, Location center) {
             this.world = World.from(world.getName(), world.getUuid(), world.getEnvironment());

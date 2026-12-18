@@ -20,9 +20,12 @@
 package net.william278.huskhomes.network;
 
 import net.william278.huskhomes.HuskHomes;
+import net.william278.huskhomes.user.User;
 import org.jetbrains.annotations.NotNull;
 
+import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
 
 public interface BrokerProvider {
 
@@ -44,6 +47,35 @@ public interface BrokerProvider {
             case PLUGIN_MESSAGE -> setBroker(new PluginMessageBroker(getPlugin()));
         }
         getBroker().ifPresent(Broker::initialize);
+        loadUserListRefreshTask();
+    }
+
+    /**
+     * Re-broadcast the visible local user list when vanish status changes mid-session.
+     */
+    default void loadUserListRefreshTask() {
+        final int interval = getPlugin().getSettings().getCrossServer().getUserListRefreshSeconds();
+        if (interval <= 0 || getBroker().isEmpty()) {
+            return;
+        }
+
+        final AtomicReference<List<User>> lastSent = new AtomicReference<>();
+        getPlugin().getRepeatingTask(() -> getPlugin().runSync(() -> {
+            final List<User> users = getPlugin().getLocalUserList();
+            if (users.equals(lastSent.get())) {
+                return;
+            }
+
+            // Any connected player can carry the plugin message, even when every player is vanished.
+            getPlugin().getOnlineUsers().stream().findAny().ifPresent(sender -> getBroker().ifPresent(broker -> {
+                Message.builder()
+                        .type(Message.MessageType.UPDATE_USER_LIST)
+                        .target(Message.TARGET_ALL, Message.TargetType.SERVER)
+                        .payload(Payload.userList(users))
+                        .build().send(broker, sender);
+                lastSent.set(users);
+            }));
+        }), interval * 20L).run();
     }
 
     @NotNull

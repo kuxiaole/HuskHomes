@@ -120,21 +120,26 @@ public class TimedTeleport extends Teleport implements Runnable, Completable {
             plugin.getLocales().getLocale("teleporting_action_bar_processing")
                     .ifPresent(this::sendStatusMessage);
 
-            try {
-                super.execute();
-            } catch (TeleportationException e) {
-                e.displayMessage(teleporter);
-                finishWarmup();
-                return;
-            }
+            // Revalidation may query the cooldown database. Do not run it on the entity tick.
+            task.cancel();
+            plugin.runAsync(() -> {
+                try {
+                    super.execute();
+                } catch (TeleportationException e) {
+                    e.displayMessage(teleporter);
+                } finally {
+                    clearWarmup();
+                }
+            });
         }
-
-        // Teleport completed
-        finishWarmup();
     }
 
     private void finishWarmup() {
         task.cancel();
+        clearWarmup();
+    }
+
+    private void clearWarmup() {
         plugin.getCurrentlyOnWarmup().remove(teleporter.getUuid());
         plugin.getWarmupDamagedUsers().remove(teleporter.getUuid());
     }

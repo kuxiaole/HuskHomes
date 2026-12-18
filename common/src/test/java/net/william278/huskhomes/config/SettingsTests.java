@@ -53,6 +53,8 @@ public class SettingsTests {
         assertEquals(1, loaded.getQueue().getMaxConcurrentGenerations());
         assertFalse(loaded.isAutoCrossServer());
         assertTrue(loaded.isAvoidDominion());
+        assertFalse(loaded.isDiagnostics());
+        setField(loaded, "diagnostics", true);
         setField(loaded, "avoidDominion", false);
         setField(loaded.getQueue(), "size", 16);
         setField(loaded.getQueue(), "enabled", false);
@@ -60,7 +62,23 @@ public class SettingsTests {
         final var roundTrip = YamlConfigurations.load(path, Settings.RtpSettings.class, properties);
         assertEquals(16, roundTrip.getQueue().getSize());
         assertFalse(roundTrip.getQueue().isEnabled());
+        assertTrue(roundTrip.isDiagnostics());
         assertFalse(roundTrip.isAvoidDominion());
+    }
+
+    @Test
+    @DisplayName("Existing Cross-Server Configs Default To Refreshing Vanish Updates")
+    public void testUserListRefreshConfigUpgrade(@TempDir @NotNull Path tempDir) throws IOException {
+        final Path path = tempDir.resolve("config.yml");
+        Files.writeString(path, "cross_server:\n  enabled: true\n");
+
+        final Settings loaded = YamlConfigurations.update(
+                path, Settings.class, ConfigProvider.YAML_CONFIGURATION_PROPERTIES.build()
+        );
+
+        assertTrue(loaded.getCrossServer().isEnabled());
+        assertEquals(10, loaded.getCrossServer().getUserListRefreshSeconds());
+        assertTrue(Files.readString(path).contains("user_list_refresh_seconds: 10"));
     }
 
     @Test

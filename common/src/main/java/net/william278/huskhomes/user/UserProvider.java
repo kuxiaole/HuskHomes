@@ -52,11 +52,25 @@ public interface UserProvider {
         return getOnlineUserMap().values();
     }
 
+    /**
+     * Get this server's online users, excluding vanished users, for cross-server broadcasts.
+     *
+     * @return a sorted snapshot of visible local users
+     */
+    @NotNull
+    default List<User> getLocalUserList() {
+        return getOnlineUsers().stream()
+                .filter(online -> !online.isVanished())
+                .map(online -> (User) online)
+                .sorted()
+                .toList();
+    }
+
     @NotNull
     default List<User> getUserList() {
         return Stream.concat(
                 getGlobalUserList().values().stream().flatMap(Collection::stream),
-                getOnlineUsers().stream().filter(o -> !o.isVanished())
+                getLocalUserList().stream()
         ).distinct().sorted().toList();
     }
 

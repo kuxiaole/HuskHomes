@@ -101,6 +101,8 @@ allprojects {
     }
 
     processResources {
+        // Git-derived versions must invalidate filtered plugin metadata between release builds.
+        inputs.property('pluginVersion', rootProject.version.toString())
         filesMatching(['**/*.json', '**/*.yml']) {
             filter ReplaceTokens as Class, beginToken: '${', endToken: '}',
                     tokens: rootProject.ext.properties

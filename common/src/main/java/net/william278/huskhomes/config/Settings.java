@@ -328,6 +328,12 @@ public final class Settings {
         @Comment("Whether player respawn positions should work cross-server. "
                 + "Docs: https://william278.net/docs/huskhomes/global-respawning/")
         private boolean globalRespawning = false;
+
+        @Comment({"How often (in seconds) to re-send this server's player list to the rest of the network,",
+                "if it has changed. Toggling vanish doesn't fire a join or leave event, so without this a",
+                "vanished staff member would stay visible in other servers' player lists and tab completions",
+                "until the next join or leave. Set to 0 to disable periodic updates."})
+        private int userListRefreshSeconds = 10;
     }
 
     @Comment("Random teleport (/rtp) settings.")
@@ -340,6 +346,9 @@ public final class Settings {
 
         @Comment("Avoid all Dominion claims on the destination server (Bukkit/Paper). Requires Dominion there.")
         private boolean avoidDominion = true;
+
+        @Comment("Trace RTP attempts, chunk loads and callbacks on this server (up to 40 lines/second).")
+        private boolean diagnostics = false;
 
         @Comment("Pre-generate safe candidates on each destination server, including for cross-server RTP.")
         private QueueSettings queue = new QueueSettings();

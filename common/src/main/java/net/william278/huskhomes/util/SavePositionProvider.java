@@ -21,7 +21,9 @@ package net.william278.huskhomes.util;
 
 import net.william278.huskhomes.HuskHomes;
 import net.william278.huskhomes.position.Location;
+import net.william278.huskhomes.random.RtpSearch;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
@@ -38,11 +40,27 @@ public interface SavePositionProvider {
      */
     CompletableFuture<Optional<Location>> findSafeGroundLocation(@NotNull Location location);
 
+    default CompletableFuture<Optional<Location>> findSafeGroundLocation(@NotNull Location location,
+                                                                         @Nullable RtpSearch search) {
+        return findSafeGroundLocation(location);
+    }
+
     /** Find safe terrain, then validate the resolved landing point against destination protections. */
     default CompletableFuture<Optional<Location>> findSafeRtpLocation(@NotNull Location location) {
-        return findSafeGroundLocation(location).thenCompose(result -> result
-                .map(target -> isRtpLocationAllowed(target).thenApply(allowed -> allowed ? result : Optional.<Location>empty()))
-                .orElseGet(() -> CompletableFuture.completedFuture(Optional.empty())));
+        return findSafeRtpLocation(location, null);
+    }
+
+    default CompletableFuture<Optional<Location>> findSafeRtpLocation(@NotNull Location location,
+                                                                      @Nullable RtpSearch search) {
+        return findSafeGroundLocation(location, search).thenCompose(result -> {
+            if (result.isEmpty() || (search != null && !search.active())) {
+                return CompletableFuture.completedFuture(Optional.empty());
+            }
+            if (search != null) search.stage("protection");
+            final CompletableFuture<Boolean> check = isRtpLocationAllowed(result.get());
+            if (search != null && !check.isDone()) search.cancelPending(check, () -> check.cancel(false));
+            return check.thenApply(allowed -> allowed ? result : Optional.empty());
+        });
     }
 
     /** Check protections on this server only; platforms without claim integrations allow the point. */

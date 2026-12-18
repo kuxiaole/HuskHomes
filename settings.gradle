@@ -29,6 +29,8 @@ include(
 
 
 // Fabric
+// A backend-only release does not need to download or initialize Fabric mappings.
+if (!providers.gradleProperty('paperOnly').isPresent()) {
 include("fabric")
 project(":fabric").with {
     projectDir = file("fabric/")
@@ -41,4 +43,5 @@ file('fabric').listFiles((FileFilter) ((File file) -> file.isDirectory() && file
         projectDir = file("fabric/${it.name}")
         buildFileName = '../build.gradle'
     }
+}
 }

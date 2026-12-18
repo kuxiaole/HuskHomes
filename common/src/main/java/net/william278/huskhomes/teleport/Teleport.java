@@ -134,7 +134,18 @@ public class Teleport implements Completable {
             final Position target = (Position) this.target;
             final boolean local = !plugin.getSettings().getCrossServer().isEnabled()
                     || target.getServer().equals(plugin.getServerName());
-            if (type == Type.RANDOM_TELEPORT && local) {
+            if (type == Type.GUILD && local) {
+                plugin.guildLanding(teleporter.getUuid(), target).whenComplete((allowed, error) -> {
+                    if (error != null || !Boolean.TRUE.equals(allowed)) {
+                        plugin.runSync(() -> teleporter.getAudience().sendMessage(
+                                net.kyori.adventure.text.Component.text("公会领地或传送权限已变化，传送取消")), teleporter);
+                        return;
+                    }
+                    plugin.runAsync(() -> runTeleportCallback(() -> {
+                        if (teleporter.isValid()) completePositionTeleport(teleporter, target, true);
+                    }));
+                });
+            } else if (type == Type.RANDOM_TELEPORT && local) {
                 // Claims can change during warmup or a proxy transfer. Recheck on the destination
                 // before charging; resume database/economy work away from the target region.
                 plugin.isRtpLocationAllowed(target).whenComplete((allowed, error) -> {
@@ -164,13 +175,22 @@ public class Teleport implements Completable {
             plugin.getDatabase().setLastPosition(teleporter, teleporter.getPosition());
         }
         if (local) {
-            teleporter.teleportLocally(target, async);
-            this.displayTeleportingComplete(teleporter);
-            teleporter.handleInvulnerability();
+            if (type == Type.RANDOM_TELEPORT) {
+                // Bukkit checks the world border here, then schedules teleportAsync on the entity.
+                plugin.runSync(() -> runTeleportCallback(() -> finishLocalTeleport(teleporter, target)));
+            } else {
+                finishLocalTeleport(teleporter, target);
+            }
             return;
         }
         plugin.getDatabase().setCurrentTeleport(teleporter, this);
         plugin.getBroker().ifPresent(b -> ((PluginMessageBroker) b).changeServer(teleporter, target.getServer()));
+    }
+
+    private void finishLocalTeleport(OnlineUser teleporter, Position target) {
+        teleporter.teleportLocally(target, async);
+        displayTeleportingComplete(teleporter);
+        teleporter.handleInvulnerability();
     }
 
     private void executeRemote() throws TeleportationException {
@@ -265,7 +285,8 @@ public class Teleport implements Completable {
         TELEPORT(0),
         RESPAWN(1),
         BACK(2),
-        RANDOM_TELEPORT(3);
+        RANDOM_TELEPORT(3),
+        GUILD(4);
 
         private final int typeId;
 

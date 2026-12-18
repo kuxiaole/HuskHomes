@@ -69,7 +69,7 @@ public abstract class EventListener {
                 // Synchronize the global player list
                 plugin.runSyncDelayed(() -> this.updateUserList(
                                 onlineUser,
-                                plugin.getOnlineUsers().stream().map(u -> (User) u).toList()),
+                                plugin.getLocalUserList()),
                         onlineUser,
                         40L
                 );
@@ -118,16 +118,18 @@ public abstract class EventListener {
 
             // Update global lists
             if (plugin.getSettings().getCrossServer().isEnabled()) {
-                final List<User> users = plugin.getOnlineUsers().stream().map(u -> (User) u).toList();
-                if (plugin.getSettings().getCrossServer().getBrokerType() == Broker.Type.REDIS) {
-                    this.updateUserList(online, users);
-                    return;
-                }
+                plugin.runSync(() -> {
+                    final List<User> users = plugin.getLocalUserList();
+                    if (plugin.getSettings().getCrossServer().getBrokerType() == Broker.Type.REDIS) {
+                        this.updateUserList(online, users);
+                        return;
+                    }
 
-                plugin.getOnlineUsers().stream()
-                        .filter(user -> !user.equals(online))
-                        .findAny()
-                        .ifPresent(player -> this.updateUserList(player, users));
+                    plugin.getOnlineUsers().stream()
+                            .filter(user -> !user.equals(online))
+                            .findAny()
+                            .ifPresent(player -> this.updateUserList(player, users));
+                });
             }
         });
     }
@@ -144,6 +146,27 @@ public abstract class EventListener {
                 return;
             }
 
+            if (teleport.getType() == Teleport.Type.GUILD) {
+                plugin.getDatabase().clearCurrentTeleport(teleporter);
+                if (!(teleport.getTarget() instanceof Position position)) return;
+                plugin.guildLanding(teleporter.getUuid(), position).whenComplete((allowed, error) ->
+                        plugin.runSync(() -> {
+                            if (!teleporter.isValid()) return;
+                            if (error != null || !Boolean.TRUE.equals(allowed)) {
+                                teleporter.getAudience().sendMessage(net.kyori.adventure.text.Component.text(
+                                        "公会领地或传送权限已变化，传送取消"));
+                                return;
+                            }
+                            try {
+                                teleporter.teleportLocally(position, true);
+                                teleport.displayTeleportingComplete(teleporter);
+                                teleporter.handleInvulnerability();
+                            } catch (TeleportationException ex) {
+                                ex.displayMessage(teleporter);
+                            }
+                        }, teleporter));
+                return;
+            }
             if (teleport.getType() == Teleport.Type.RANDOM_TELEPORT) {
                 handleInboundRandomTeleport(teleporter, teleport);
                 return;
@@ -175,9 +198,7 @@ public abstract class EventListener {
             return;
         }
 
-        // Resolve the destination world while running in the joining player's owner context.
-        // The random engine itself performs chunk work asynchronously; its completion is hopped
-        // back to the entity scheduler before a live player is touched.
+        // Enumerate worlds globally, then resume the continuation on the joining player's scheduler.
         plugin.runSync(() -> {
             final String requestedWorld = normalizeWorldName(requestedPosition.getWorld().getName());
             final Optional<World> localWorld = plugin.getWorlds().stream()
@@ -185,12 +206,12 @@ public abstract class EventListener {
                     .findFirst();
             if (localWorld.isEmpty()) {
                 clearInboundRandomTeleport(teleporter);
-                plugin.getLocales().getLocale("error_invalid_world", requestedPosition.getWorld().getName())
-                        .ifPresent(teleporter::sendMessage);
+                plugin.runSync(() -> plugin.getLocales().getLocale("error_invalid_world",
+                        requestedPosition.getWorld().getName()).ifPresent(teleporter::sendMessage), teleporter);
                 return;
             }
 
-            plugin.getRandomTeleportEngine().getRandomPosition(localWorld.get(), new String[0])
+            plugin.getRandomTeleportEngine().getCrossServerPosition(localWorld.get())
                     .whenComplete((position, error) -> plugin.runSync(() -> {
                         if (error != null) {
                             clearInboundRandomTeleport(teleporter);
@@ -217,7 +238,7 @@ public abstract class EventListener {
                                 .buildAndComplete(false);
                         clearInboundRandomTeleport(teleporter);
                     }, teleporter));
-        }, teleporter);
+        });
     }
 
     private void clearInboundRandomTeleport(@NotNull OnlineUser teleporter) {

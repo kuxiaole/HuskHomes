@@ -36,6 +36,8 @@ import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedDeque;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Manages {@link TeleportRequest}s between players.
@@ -69,7 +71,15 @@ public class RequestsManager {
      * @param recipient the {@link User} recipient of the request
      */
     public void addTeleportRequest(@NotNull TeleportRequest request, @NotNull User recipient) {
-        this.requests.computeIfAbsent(recipient.getUuid(), uuid -> new ConcurrentLinkedDeque<>()).addFirst(request);
+        this.requests.compute(recipient.getUuid(), (uuid, queue) -> {
+            Deque<TeleportRequest> pending = queue == null ? new ConcurrentLinkedDeque<>() : queue;
+            if (pending.stream().noneMatch(existing -> !existing.hasExpired()
+                    && existing.getType() == request.getType()
+                    && existing.getRequesterName().equalsIgnoreCase(request.getRequesterName()))) {
+                pending.addFirst(request);
+            }
+            return pending;
+        });
     }
 
     /**
@@ -166,8 +176,8 @@ public class RequestsManager {
             }
             plugin.fireEvent(plugin.getSendTeleportRequestEvent(requester, request),
                     (event -> {
-                        sendLocalTeleportRequest(request, localTarget.get());
                         callback.run();
+                        sendLocalTeleportRequest(request, localTarget.get());
                     }));
             return;
         }
@@ -177,12 +187,12 @@ public class RequestsManager {
             plugin.fireEvent(
                     plugin.getSendTeleportRequestEvent(requester, request),
                     (event -> {
+                        callback.run();
                         plugin.getBroker().ifPresent(b -> Message.builder()
                                 .type(Message.MessageType.TELEPORT_REQUEST)
                                 .payload(Payload.teleportRequest(request))
                                 .target(targetUser, Message.TargetType.PLAYER)
                                 .build().send(b, requester));
-                        callback.run();
                     })
             );
             return;
@@ -216,15 +226,37 @@ public class RequestsManager {
         // Add the request and display a message to the recipient
         plugin.fireEvent(plugin.getReceiveTeleportRequestEvent(recipient, request), (event -> {
             addTeleportRequest(request, recipient);
-            plugin.getLocales().getLocale((request.getType() == TeleportRequest.Type.TPA ? "tpa" : "tpahere")
-                            + "_request_received", request.getRequesterName())
-                    .ifPresent(recipient::sendMessage);
-            plugin.getLocales().getRawLocale("teleport_request_buttons", request.getRequesterName())
-                    .ifPresent(recipient::sendRichMessage);
-            plugin.getSettings().getGeneral().getSoundEffects()
-                    .get(Settings.SoundEffectAction.TELEPORT_REQUEST_RECEIVED)
-                    .ifPresent(recipient::playSound);
+            if (getTeleportRequest(request.getRequesterName(), recipient).orElse(null) != request) {
+                return;
+            }
+            event.getAutoAcceptDecision().completeOnTimeout(false, 3, TimeUnit.SECONDS)
+                    .exceptionally(error -> false).thenAccept(approved -> plugin.runAsync(() -> {
+                // Reconnects must not inherit the previous connection's pending decision.
+                if (plugin.getOnlineUserExact(recipient.getName()).orElse(null) != recipient
+                        || request.hasExpired()
+                        || getTeleportRequest(request.getRequesterName(), recipient).orElse(null) != request) {
+                    return;
+                }
+                if (Boolean.TRUE.equals(approved) && request.getType() == TeleportRequest.Type.TPA
+                        && request.getRequesterUuid() != null
+                        && !isIgnoringRequests(recipient) && !recipient.isVanished()) {
+                    handleRequestResponse(request, recipient, true);
+                    return;
+                }
+                displayReceivedRequest(request, recipient);
+            }));
         }));
+    }
+
+    private void displayReceivedRequest(@NotNull TeleportRequest request, @NotNull OnlineUser recipient) {
+        plugin.getLocales().getLocale((request.getType() == TeleportRequest.Type.TPA ? "tpa" : "tpahere")
+                        + "_request_received", request.getRequesterName())
+                .ifPresent(recipient::sendMessage);
+        plugin.getLocales().getRawLocale("teleport_request_buttons", request.getRequesterName())
+                .ifPresent(recipient::sendRichMessage);
+        plugin.getSettings().getGeneral().getSoundEffects()
+                .get(Settings.SoundEffectAction.TELEPORT_REQUEST_RECEIVED)
+                .ifPresent(recipient::playSound);
     }
 
     /**
@@ -293,7 +325,16 @@ public class RequestsManager {
     private void handleRequestResponse(@NotNull TeleportRequest request, @NotNull OnlineUser recipient,
                                        boolean accepted) {
         // Remove the request(s) from the sender from the recipient's queue
-        removeTeleportRequest(request.getRequesterName(), recipient);
+        // Claim the exact queued object once: manual and automatic acceptance can race.
+        AtomicBoolean claimed = new AtomicBoolean();
+        requests.computeIfPresent(recipient.getUuid(), (uuid, queue) -> {
+            if (queue.remove(request)) {
+                claimed.set(true);
+                queue.removeIf(other -> other.getRequesterName().equalsIgnoreCase(request.getRequesterName()));
+            }
+            return queue.isEmpty() ? null : queue;
+        });
+        if (!claimed.get()) return;
 
         // Check if the request has expired
         if (request.hasExpired()) {
@@ -355,6 +396,9 @@ public class RequestsManager {
      * @param request   The {@link TeleportRequest} to handle
      */
     public void handleLocalRequestResponse(@NotNull OnlineUser requester, @NotNull TeleportRequest request) {
+        if (request.getRequesterUuid() != null && !request.getRequesterUuid().equals(requester.getUuid())) {
+            return;
+        }
         // If the request was ignored, act as if the player was not found
         if (request.getStatus() == TeleportRequest.Status.IGNORED) {
             plugin.getLocales().getLocale("error_player_not_found", request.getRecipientName())

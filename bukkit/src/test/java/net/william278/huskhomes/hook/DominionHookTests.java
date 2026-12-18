@@ -331,6 +331,7 @@ class DominionHookTests {
             return null;
         }).when(target).fireEvent(any(), any());
         when(target.runAsync(any())).thenAnswer(call -> { ((Runnable) call.getArgument(0)).run(); return null; });
+        when(target.runSync(any())).thenAnswer(call -> { ((Runnable) call.getArgument(0)).run(); return null; });
         when(target.runSync(any(), any())).thenAnswer(call -> { ((Runnable) call.getArgument(0)).run(); return null; });
         return target;
     }

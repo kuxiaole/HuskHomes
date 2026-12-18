@@ -7,6 +7,7 @@ import net.william278.huskhomes.command.SpawnCommand;
 import net.william278.huskhomes.config.Spawn;
 import net.william278.huskhomes.database.Database;
 import net.william278.huskhomes.event.ITeleportEvent;
+import net.william278.huskhomes.event.ITeleportWarmupEvent;
 import net.william278.huskhomes.network.PluginMessageBroker;
 import net.william278.huskhomes.position.Position;
 import net.william278.huskhomes.position.PositionMeta;
@@ -14,8 +15,10 @@ import net.william278.huskhomes.position.Warp;
 import net.william278.huskhomes.position.World;
 import net.william278.huskhomes.teleport.Teleport;
 import net.william278.huskhomes.teleport.TeleportationException;
+import net.william278.huskhomes.teleport.TimedTeleport;
 import net.william278.huskhomes.user.OnlineUser;
 import net.william278.huskhomes.util.TransactionResolver;
+import net.william278.huskhomes.util.Task;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -24,6 +27,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import java.lang.reflect.Field;
 import java.util.ArrayDeque;
+import java.util.HashSet;
 import java.util.Optional;
 import java.util.Queue;
 import java.util.UUID;
@@ -168,6 +172,32 @@ class BukkitTeleportFailureTests {
         verify(plugin, never()).performTransaction(any(), any(), any());
         verifyNoInteractions(database);
         assertEquals(1, entityTasks.size());
+    }
+
+    @Test
+    void rtpWarmupRevalidatesOffTheEntityTickAndReleasesReservation() {
+        when(player.hasPermission(TimedTeleport.BYPASS_PERMISSION)).thenReturn(false);
+        when(player.getMaxTeleportWarmup(anyInt())).thenReturn(1);
+        when(plugin.getCurrentlyOnWarmup()).thenReturn(new HashSet<>());
+        when(plugin.getWarmupDamagedUsers()).thenReturn(new HashSet<>());
+        when(plugin.getTeleportWarmupEvent(any(), anyInt())).thenReturn(mock(ITeleportWarmupEvent.class));
+        final Task.Repeating timer = mock(Task.Repeating.class);
+        when(plugin.getRepeatingTask(any(), eq(player), eq(20L))).thenReturn(timer);
+        final TimedTeleport teleport = Teleport.builder(plugin).teleporter(player)
+                .type(Teleport.Type.RANDOM_TELEPORT).target(position(world, "sre"))
+                .actions(TransactionResolver.Action.RANDOM_TELEPORT).transactionWorld(world).toTimedTeleport();
+        teleport.execute();
+        drainAsync();
+        teleport.run();
+        teleport.run();
+        verify(timer).cancel();
+        verify(plugin, times(1)).validateTransaction(player, TransactionResolver.Action.RANDOM_TELEPORT, world);
+        assertTrue(plugin.getCurrentlyOnWarmup().contains(player.getUuid()));
+        assertEquals(1, asyncTasks.size());
+        drainAsync();
+        verify(plugin, times(2)).validateTransaction(player, TransactionResolver.Action.RANDOM_TELEPORT, world);
+        assertTrue(plugin.getCurrentlyOnWarmup().isEmpty());
+        verify(player).teleportLocally(any(), anyBoolean());
     }
 
     @Test
